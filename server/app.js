@@ -47,7 +47,7 @@ function commonHours(days) {
 /** index.html with the course in the title and in the description. */
 function signupHtml(html, course, days) {
   const title = escapeHtml(`${course.name} | Borgonove Tech`);
-  const when = [longPeriod(course.event_date, course.end_date), course.schedule || commonHours(days)].filter(Boolean).join(", ");
+  const when = [longPeriod(course.event_date, course.end_date), commonHours(days), course.schedule].filter(Boolean).join(", ");
   const description = escapeHtml(`Inscrições abertas, vagas limitadas. ${when}. ${course.address}. ${course.price}.`);
   return html
     .replace(/<title>[^<]*/, () => `<title>${title}`)

@@ -1,10 +1,10 @@
 import { useId, useState } from "react";
 import { Button, Field, Notice, Textarea } from "@borgonove/ui";
+import CourseDays from "./CourseDays";
 
 const EMPTY = {
   name: "",
   completion_text: "pela conclusão do",
-  event_date: "",
   place: "Manaus (AM)",
   hours: "",
   content: "",
@@ -12,6 +12,13 @@ const EMPTY = {
   instructor_role: "Instrutor, Borgonove Tech",
   code_prefix: "",
 };
+
+const FIRST_DAY = { date: "", start: "08:00", end: "17:00" };
+
+/** What the form starts with. Days saved before there were times come with them empty. */
+function daysToEdit(days) {
+  return days?.length ? days.map(({ date, start, end }) => ({ date, start: start ?? "", end: end ?? "" })) : [FIRST_DAY];
+}
 
 /** "Imersão em Escrita Científica com IA" -> "IEC" */
 function prefixFrom(name) {
@@ -26,8 +33,8 @@ function prefixFrom(name) {
   return initials.length >= 2 ? initials : "CERT";
 }
 
-export default function CourseForm({ course, onSave, submitLabel }) {
-  const [form, setForm] = useState(() => ({ ...EMPTY, ...course }));
+export default function CourseForm({ course, days, onSave, submitLabel }) {
+  const [form, setForm] = useState(() => ({ ...EMPTY, ...course, days: daysToEdit(days) }));
   const [prefixTouched, setPrefixTouched] = useState(Boolean(course));
   const [status, setStatus] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -64,12 +71,18 @@ export default function CourseForm({ course, onSave, submitLabel }) {
       <div className="grid items-start gap-5 sm:grid-cols-2">
         {field("completion_text", "Frase antes do nome do curso", { maxLength: 80, hint: "Por exemplo: pela conclusão da" })}
         {field("place", "Local", { maxLength: 80 })}
-        {field("event_date", "Data", { type: "date" })}
         {field("hours", "Carga horária (horas)", { type: "number", min: 1, max: 1000, step: 1 })}
         {field("instructor_name", "Quem assina", { maxLength: 120 })}
         {field("instructor_role", "Cargo de quem assina", { maxLength: 120 })}
         {field("code_prefix", "Prefixo do código", { maxLength: 8, hint: "Vale para os próximos certificados emitidos." })}
       </div>
+      <CourseDays
+        days={form.days}
+        onChange={(next) => {
+          setStatus(null);
+          setForm((current) => ({ ...current, days: next }));
+        }}
+      />
       <div className="ui-field">
         <label htmlFor={contentId}>Conteúdo do curso</label>
         <Textarea id={contentId} rows={3} maxLength={600} value={form.content} onChange={change("content")} aria-describedby={`${contentId}-help`} />

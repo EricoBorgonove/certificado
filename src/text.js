@@ -321,6 +321,18 @@ export function formatDate(isoDate, language = "pt") {
 }
 
 /** "sexta-feira, 8 de janeiro de 2027" */
+/** "8 a 10 de janeiro de 2027"; a single day as in formatDate. */
+export function formatPeriod(first, last, language = "pt") {
+  const format = new Intl.DateTimeFormat(language === "en" ? "en-US" : "pt-BR", { dateStyle: "long", timeZone: "UTC" });
+  const period = format.formatRange(new Date(`${first}T00:00:00Z`), new Date(`${last || first}T00:00:00Z`));
+  return language === "en" ? period : period.replace(/\s*–\s*/, " a ");
+}
+
+/** "08/01" */
+export function formatShortDate(isoDate) {
+  return isoDate.slice(5).split("-").reverse().join("/");
+}
+
 export function formatFullDate(isoDate, language = "pt") {
   return new Intl.DateTimeFormat(language === "en" ? "en-US" : "pt-BR", { dateStyle: "full", timeZone: "UTC" }).format(new Date(`${isoDate}T00:00:00Z`));
 }

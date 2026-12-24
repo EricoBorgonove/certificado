@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Button, Field, Panel } from "@borgonove/ui";
 
 const FIELDS = [
-  { key: "schedule", label: "Horário", hint: "Por exemplo: das 8h às 17h, com almoço incluso", maxLength: 160 },
+  { key: "schedule", label: "Sobre o horário (opcional)", hint: "Os dias e horários vêm dos dados do curso. Por exemplo: almoço incluso, das 12h às 13h", maxLength: 160 },
   { key: "address", label: "Local com endereço", maxLength: 200 },
   { key: "price", label: "Preço", hint: "Por exemplo: R$ 250 em até 3x sem juros", maxLength: 120 },
   { key: "signup_note", label: "O que levar (opcional)", maxLength: 300 },
