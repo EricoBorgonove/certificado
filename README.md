@@ -44,7 +44,8 @@ painel; com o e-mail e a senha do aluno, a área dele. As permissões são separ
    - **Página inicial do site**: o curso com horário, endereço e preço preenchidos aparece lá até a data dele, mesmo com
      as inscrições fechadas. **Ocultar da página inicial**, no mesmo bloco, tira o curso de lá. O site lê `GET /api/cursos`.
 3. **Situação** da matrícula: Pré-matriculado (ainda não pagou), Matriculado, Finalizado ou Cancelado.
-4. **Chamada**: uma por dia de aula, com os matriculados e finalizados.
+4. **Dias e chamada**: cada curso tem um ou mais dias, com data e horário. A chamada é uma por dia, com os matriculados e
+   finalizados, e a frequência sai dela. Um dia com chamada só sai do curso depois que ela é apagada.
 5. **Materiais**: arquivos de até 25 MB ou links, por curso. O aluno matriculado ou finalizado vê na área dele,
    junto da própria frequência e do certificado; o pré-matriculado e o cancelado não veem.
 6. **Certificados**: **Emitir** vale para os finalizados, a partir da data do curso.
@@ -52,6 +53,8 @@ painel; com o e-mail e a senha do aluno, a área dele. As permissões são separ
 - **Código**: `IEC-2027-7K4M9Q`. O final é aleatório, para ninguém listar a turma trocando o número.
 - **E-mail**: na lista, escreva `Ana Souza; ana@exemplo.com`. Envie um teste para você e depois
   para a turma. Cada aluno recebe o link e o PDF; quem já recebeu não entra no próximo envio.
+- **CPF e e-mail**: depois de salvo, o CPF só muda pelo painel. O e-mail novo vale só depois do código enviado a ele. Se o aluno
+  troca, entra com a mesma senha; se você troca, ele cria a senha de novo.
 - **Arquivos**: ficam no banco, sem volume no Dokploy, e entram no backup dele. Os tipos aceitos e o limite estão em
   `shared/materials.js`.
 - **Campos do cadastro**: a lista e os obrigatórios ficam em `shared/profile.js`.

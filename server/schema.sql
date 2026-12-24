@@ -107,3 +107,14 @@ CREATE TABLE IF NOT EXISTS cert_material_chunks (
   PRIMARY KEY (material_id, position),
   CONSTRAINT fk_cert_material_chunks_material FOREIGN KEY (material_id) REFERENCES cert_materials (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- The class days of a course. event_date, in cert_courses, is the first one.
+CREATE TABLE IF NOT EXISTS cert_course_days (
+  course_id INT UNSIGNED NOT NULL,
+  class_date DATE NOT NULL,
+  -- "08:00". NULL in courses older than this table, until they are saved again.
+  start_time CHAR(5) NULL,
+  end_time CHAR(5) NULL,
+  PRIMARY KEY (course_id, class_date),
+  CONSTRAINT fk_cert_course_days_course FOREIGN KEY (course_id) REFERENCES cert_courses (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

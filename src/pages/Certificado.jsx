@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import { Badge, Button, PageTemplate, Panel } from "@borgonove/ui";
-import { formatDate, linkedinUrl, useText, useTitle } from "../text";
+import { formatDate, formatPeriod, linkedinUrl, useText, useTitle } from "../text";
 
 function Problem({ title, text }) {
   const { t } = useText();
@@ -30,7 +30,7 @@ function ValidCertificate({ certificate }) {
 
   const facts = [
     [t.course, certificate.course],
-    [t.date, `${formatDate(certificate.date, language)}, ${certificate.place}`],
+    [t.date, `${formatPeriod(certificate.date, certificate.endDate, language)}, ${certificate.place}`],
     [t.hours, `${certificate.hours} ${certificate.hours === 1 ? t.hour : t.hoursUnit}`],
     certificate.content && [t.content, certificate.content],
     [t.instructor, certificate.instructor],

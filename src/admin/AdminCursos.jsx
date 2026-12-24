@@ -3,7 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { useAdminAuth } from "./useAdminAuth";
 import { Button, EmptyState, Notice, PageTemplate, Panel } from "@borgonove/ui";
 import CourseForm from "./CourseForm";
-import { formatDate, useTitle } from "../text";
+import { formatPeriod, useTitle } from "../text";
 import { useCertificatesApi } from "./useCertificatesApi";
 
 export default function AdminCursos() {
@@ -59,7 +59,7 @@ export default function AdminCursos() {
               <Link className="ui-card" to={`/admin/cursos/${course.id}`}>
                 <h2>{course.name}</h2>
                 <p className="ui-muted">
-                  {formatDate(course.event_date)}, {course.place}. {Number(course.participants)} alunos, {Number(course.issued)} certificados emitidos.
+                  {formatPeriod(course.event_date, course.end_date)}, {course.place}. {Number(course.participants)} alunos, {Number(course.issued)} certificados emitidos.
                 </p>
               </Link>
             </li>

@@ -38,6 +38,11 @@ export default function AdminAluno() {
       const sent = await api(`alunos/${result.data.id}/convite`, { method: "POST" });
       notice = sent.ok ? { text: `${notice.text} Convite enviado.` } : { tone: "error", text: `${notice.text} O convite não saiu: ${sent.message}` };
     }
+    if (result.data.emailChanged) {
+      notice = result.data.codeSent
+        ? { text: `${notice.text} Enviamos um código para ${values.email.trim()}: o aluno confirma o novo e-mail e cria a senha de novo.` }
+        : { tone: "error", text: `${notice.text} O código para confirmar o novo e-mail não saiu. Use "Enviar convite".` };
+    }
     navigate("/admin/alunos", { state: { notice } });
     return { ok: true };
   }
@@ -57,7 +62,7 @@ export default function AdminAluno() {
           <ProfileForm
             student={student ?? undefined}
             forAdmin
-            emailHint={student?.has_password ? "Se mudar o e-mail, o aluno precisa criar a senha de novo." : "É o login do aluno. Sem e-mail, ele não acessa a área."}
+            emailHint={student?.has_password ? "Se mudar o e-mail, o aluno recebe um código no novo endereço para confirmar e criar a senha de novo." : "É o login do aluno. Sem e-mail, ele não acessa a área."}
             submitLabel="Salvar cadastro"
             onSave={save}
           />

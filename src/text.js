@@ -65,6 +65,7 @@ const TEXT = {
     enrollClosed: "Inscrições fechadas",
     enrollClosedText: "Este curso não está recebendo inscrições agora.",
     aboutCourse: "Sobre o curso",
+    scheduleNote: "Sobre o horário",
     schedule: "Horário",
     place: "Local",
     price: "Investimento",
@@ -74,7 +75,9 @@ const TEXT = {
     fullName: "Nome completo",
     fullNameHint: "Como deve sair no certificado.",
     nameLocked: "Já saiu em um certificado. Para corrigir, fale com a gente.",
-    emailLocked: "É o seu login. Para trocar, fale com a gente.",
+    emailLocked: "É o seu login. Depois de completar o cadastro, você pode trocar em Meus dados.",
+    cpfLocked: "Só a Borgonove Tech altera. Para corrigir, fale com a gente.",
+    cpfOnce: "Confira antes de salvar: depois, só a Borgonove Tech altera.",
     optional: "(opcional)",
     consent: "Autorizo a Borgonove Tech a usar estes dados para a minha matrícula, a organização do curso e o certificado, conforme o",
     privacyNotice: "Aviso de Privacidade",
@@ -92,7 +95,22 @@ const TEXT = {
       EMAIL_INVALIDO: "Confira o e-mail.",
       EMAIL_EM_USO: "Este e-mail já é de outro aluno.",
       NOME_BLOQUEADO: "O nome já saiu em um certificado.",
+      CPF_BLOQUEADO: "O CPF já foi salvo. Para corrigir, fale com a gente.",
       ACEITE_OBRIGATORIO: "Para salvar, marque a autorização de uso dos dados.",
+      NAO_AUTENTICADO: "Sua sessão terminou. Entre de novo.",
+    },
+    emailBelow: "É o seu login. Para trocar, use Trocar e-mail, abaixo.",
+    changeEmail: "Trocar e-mail",
+    changeEmailText: "O e-mail é o seu login. Enviamos um código para o novo endereço; até você confirmar, continua valendo o atual.",
+    newEmail: "Novo e-mail",
+    currentPassword: "Sua senha",
+    confirmEmail: "Confirmar e-mail",
+    anotherEmail: "Usar outro e-mail",
+    emailChanged: "E-mail trocado. Use o novo endereço no próximo login.",
+    emailErrors: {
+      SENHA_INCORRETA: "Senha incorreta.",
+      EMAIL_IGUAL: "Este já é o seu e-mail.",
+      EMAIL_EM_USO: "Este e-mail já é de outro cadastro.",
       NAO_AUTENTICADO: "Sua sessão terminou. Entre de novo.",
     },
     newPasswordTitle: "Criar senha",
@@ -112,6 +130,8 @@ const TEXT = {
     noMaterials: "Os materiais do curso aparecem aqui quando forem publicados.",
     link: "Link",
     attendance: "Frequência",
+    days: "Dias e horários",
+    noRollCall: "Sem chamada",
     noAttendance: "Ainda não houve chamada neste curso.",
     attendanceSummary: (present, total) => `${present} de ${total} ${total === 1 ? "aula" : "aulas"} (${Math.round((present / total) * 100)}%)`,
     present: "Presente",
@@ -197,6 +217,7 @@ const TEXT = {
     enrollClosed: "Registration closed",
     enrollClosedText: "This course is not taking registrations right now.",
     aboutCourse: "About the course",
+    scheduleNote: "About the schedule",
     schedule: "Time",
     place: "Place",
     price: "Price",
@@ -206,7 +227,9 @@ const TEXT = {
     fullName: "Full name",
     fullNameHint: "As it should appear on the certificate.",
     nameLocked: "Already printed on a certificate. Contact us to correct it.",
-    emailLocked: "This is your login. Contact us to change it.",
+    emailLocked: "This is your login. Once your details are complete, you can change it in My details.",
+    cpfLocked: "Only Borgonove Tech can change it. Contact us to correct it.",
+    cpfOnce: "Check it before saving: afterwards only Borgonove Tech can change it.",
     optional: "(optional)",
     consent: "I authorize Borgonove Tech to use this data for my enrollment, the course and the certificate, according to the",
     privacyNotice: "Privacy Notice",
@@ -224,8 +247,23 @@ const TEXT = {
       EMAIL_INVALIDO: "Check the e-mail.",
       EMAIL_EM_USO: "This e-mail belongs to another student.",
       NOME_BLOQUEADO: "The name is already on a certificate.",
+      CPF_BLOQUEADO: "The CPF is already saved. Contact us to correct it.",
       ACEITE_OBRIGATORIO: "To save, check the data use authorization.",
       NAO_AUTENTICADO: "Your session ended. Sign in again.",
+    },
+    emailBelow: "This is your login. To change it, use Change e-mail, below.",
+    changeEmail: "Change e-mail",
+    changeEmailText: "The e-mail is your login. We send a code to the new address; until you confirm it, the current one stays valid.",
+    newEmail: "New e-mail",
+    currentPassword: "Your password",
+    confirmEmail: "Confirm e-mail",
+    anotherEmail: "Use another e-mail",
+    emailChanged: "E-mail changed. Use the new address next time you sign in.",
+    emailErrors: {
+      SENHA_INCORRETA: "Wrong password.",
+      EMAIL_IGUAL: "This is already your e-mail.",
+      EMAIL_EM_USO: "This e-mail already belongs to another record.",
+      NAO_AUTENTICADO: "Your session has ended. Sign in again.",
     },
     newPasswordTitle: "Create password",
     newPasswordDescription: "After saving, you go straight to the student area.",
@@ -244,6 +282,8 @@ const TEXT = {
     noMaterials: "The course materials appear here when they are published.",
     link: "Link",
     attendance: "Attendance",
+    days: "Days and times",
+    noRollCall: "No roll call",
     noAttendance: "There has been no roll call in this course yet.",
     attendanceSummary: (present, total) => `${present} of ${total} ${total === 1 ? "class" : "classes"} (${Math.round((present / total) * 100)}%)`,
     present: "Present",
@@ -287,6 +327,18 @@ export function formatDate(isoDate, language = "pt") {
 }
 
 /** "sexta-feira, 8 de janeiro de 2027" */
+/** "8 a 10 de janeiro de 2027"; a single day as in formatDate. */
+export function formatPeriod(first, last, language = "pt") {
+  const format = new Intl.DateTimeFormat(language === "en" ? "en-US" : "pt-BR", { dateStyle: "long", timeZone: "UTC" });
+  const period = format.formatRange(new Date(`${first}T00:00:00Z`), new Date(`${last || first}T00:00:00Z`));
+  return language === "en" ? period : period.replace(/\s*–\s*/, " a ");
+}
+
+/** "08/01" */
+export function formatShortDate(isoDate) {
+  return isoDate.slice(5).split("-").reverse().join("/");
+}
+
 export function formatFullDate(isoDate, language = "pt") {
   return new Intl.DateTimeFormat(language === "en" ? "en-US" : "pt-BR", { dateStyle: "full", timeZone: "UTC" }).format(new Date(`${isoDate}T00:00:00Z`));
 }

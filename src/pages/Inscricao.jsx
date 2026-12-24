@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { Button, Field, Notice, PageTemplate, Panel } from "@borgonove/ui";
+import { formatHours, hasTimes } from "../../shared/schedule";
 import { studentApi } from "../studentApi";
 import { formatFullDate, useText, useTitle, whatsappUrl } from "../text";
 
@@ -23,8 +24,8 @@ async function loadPage(id) {
 function Details({ course }) {
   const { t, language } = useText();
   const rows = [
-    [t.date, formatFullDate(course.date, language)],
-    [t.schedule, course.schedule],
+    [course.days.length > 1 ? t.days : t.date, <ul key="days" className="grid gap-1">{course.days.map((day) => <li key={day.date} className="first-letter:uppercase">{[formatFullDate(day.date, language), formatHours(day, language)].filter(Boolean).join(", ")}</li>)}</ul>],
+    [hasTimes(course.days) ? t.scheduleNote : t.schedule, course.schedule],
     [t.place, course.address],
     [t.price, course.price],
     [t.instructor, course.instructor],

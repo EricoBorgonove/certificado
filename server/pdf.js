@@ -1,7 +1,7 @@
 import { fileURLToPath } from "node:url";
 import PDFDocument from "pdfkit";
 import QRCode from "qrcode";
-import { longDate } from "./rules.js";
+import { longPeriod } from "./rules.js";
 
 const asset = (name) => fileURLToPath(new URL(`./assets/${name}`, import.meta.url));
 
@@ -93,7 +93,7 @@ export async function renderCertificate({ course, name, code, validationUrl }) {
   y = write(doc, course.name, { font: "title", size: 32, lineHeight: 1.2, spacing: -0.02, color: COLORS.orangeText, top: y + 4 });
 
   y += 14;
-  const summary = `${longDate(course.event_date)}, ${course.place}. Carga horária: `;
+  const summary = `${longPeriod(course.event_date, course.end_date)}, ${course.place}. Carga horária: `;
   const hours = `${course.hours} ${course.hours === 1 ? "hora" : "horas"}`;
   write(doc, summary, { font: "regular", size: 18, lineHeight: 1.5, color: COLORS.text, top: y });
   doc.font(FONTS.regular).fontSize(18);

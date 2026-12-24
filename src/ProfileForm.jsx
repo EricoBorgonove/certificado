@@ -36,26 +36,30 @@ export default function ProfileForm({ student = {}, forAdmin = false, nameLocked
     if (!result.ok) form.elements.namedItem(result.field ?? "")?.focus?.();
   }
 
+  // The student types the CPF once; after that only the admin changes it.
+  const cpfLocked = !forAdmin && Boolean(student.cpf);
+  const hintOf = (key, hint) => (key === "cpf" && !forAdmin ? (cpfLocked ? t.cpfLocked : t.cpfOnce) : hint?.[language]);
   const optional = (label, required) => (required || forAdmin ? label : `${label} ${t.optional}`);
 
   return (
     <form className="grid gap-5" onSubmit={submit} noValidate>
       {general && <Notice tone="error">{general}</Notice>}
       <Field name="name" label={t.fullName} hint={nameLocked ? t.nameLocked : t.fullNameHint} error={errorOf("name")} value={values.name} onChange={change("name")} disabled={nameLocked} autoComplete="name" maxLength={120} />
-      <Field name="email" label={t.email} type="email" hint={forAdmin ? emailHint : t.emailLocked} error={errorOf("email")} value={values.email} onChange={change("email")} disabled={!forAdmin} autoComplete="email" maxLength={254} />
+      <Field name="email" label={t.email} type="email" hint={forAdmin ? emailHint : (emailHint ?? t.emailLocked)} error={errorOf("email")} value={values.email} onChange={change("email")} disabled={!forAdmin} autoComplete="email" maxLength={254} />
       <div className="grid items-start gap-5 sm:grid-cols-2">
         {PROFILE_FIELDS.map(({ key, label, hint, required, type = "text", inputMode, autoComplete, maxLength }) => (
           <Field
             key={key}
             name={key}
             label={optional(label[language], required)}
-            hint={hint?.[language]}
+            hint={hintOf(key, hint)}
             error={errorOf(key)}
             type={type}
             inputMode={inputMode}
             // The browser would offer the admin's own data.
             autoComplete={forAdmin ? "off" : autoComplete}
             maxLength={maxLength}
+            disabled={key === "cpf" && cpfLocked}
             value={values[key]}
             onChange={change(key)}
           />

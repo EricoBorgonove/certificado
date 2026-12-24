@@ -7,7 +7,7 @@ import RollCall from "./RollCall";
 import SignupSettings from "./SignupSettings";
 import { signatureFromPhoto } from "./signature";
 import { STATUS_OPTIONS } from "./status";
-import { formatDate, useTitle } from "../text";
+import { formatDate, formatPeriod, useTitle } from "../text";
 import { useCertificatesApi } from "./useCertificatesApi";
 
 export default function AdminCurso() {
@@ -65,7 +65,7 @@ export default function AdminCurso() {
     );
   }
 
-  const { course, participants, classes, materials, publicUrl, emailEnabled } = details;
+  const { course, participants, days, classes, materials, publicUrl, emailEnabled } = details;
   const waiting = participants.filter((person) => person.status === "finished" && !person.code).length;
   const issued = participants.filter((person) => person.code).length;
   const toEmail = participants.filter((person) => person.code && !person.revoked_at && person.email && !person.emailed_at);
@@ -156,7 +156,7 @@ export default function AdminCurso() {
     <PageTemplate
       breadcrumbs={[{ label: "Cursos", to: "/admin" }, { label: course.name }]}
       title={course.name}
-      description={`${formatDate(course.event_date)}, ${course.place}. ${course.hours} horas.`}
+      description={`${formatPeriod(course.event_date, course.end_date)}, ${course.place}. ${course.hours} horas.`}
       actions={
         <a className="ui-button ui-button--secondary" href={`/api/admin/certificados/cursos/${course.id}/previa.pdf`} target="_blank" rel="noreferrer">
           Ver prévia do certificado
@@ -165,7 +165,7 @@ export default function AdminCurso() {
     >
       <div className="sticky top-28 z-10 empty:hidden">{notice && <div className="rounded-[10px] bg-slate-950"><Notice tone={notice.tone}>{notice.text}</Notice></div>}</div>
 
-      <SignupSettings key={`signup-${course.id}`} course={course} publicUrl={publicUrl} busy={busy} run={run} setNotice={setNotice} />
+      <SignupSettings key={`signup-${course.id}`} course={course} days={days} publicUrl={publicUrl} busy={busy} run={run} setNotice={setNotice} />
 
       <Panel title="Alunos do curso">
         <div className="ui-field max-w-xs">
@@ -255,7 +255,7 @@ export default function AdminCurso() {
         <p className="ui-muted">Para corrigir o nome ou o e-mail, abra o <Link className="underline" to="/admin/alunos">cadastro de alunos</Link>.</p>
       </Panel>
 
-      <RollCall course={course} participants={participants} classes={classes} busy={busy} run={run} />
+      <RollCall course={course} participants={participants} days={days} classes={classes} busy={busy} run={run} />
 
       <Materials course={course} materials={materials} busy={busy} run={run} />
 
@@ -311,7 +311,7 @@ export default function AdminCurso() {
 
       <Panel title="Dados do curso">
         <p className="ui-muted">Uma correção aqui vale também para os certificados já emitidos.</p>
-        <CourseForm key={course.id} course={course} submitLabel="Salvar dados" onSave={(form) => run(`cursos/${course.id}`, { method: "PUT", body: form })} />
+        <CourseForm key={course.id} course={course} days={days} submitLabel="Salvar dados" onSave={(form) => run(`cursos/${course.id}`, { method: "PUT", body: form })} />
       </Panel>
 
       {sendingAll && (

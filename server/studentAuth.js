@@ -1,4 +1,4 @@
-import { hashPassword, hashToken, randomToken } from "./auth.js";
+import { hashPassword, hashToken, randomToken, verifyPassword } from "./auth.js";
 import { fail } from "./adminAuth.js";
 import { buildAccessEmail } from "./email.js";
 import { createRateLimiter } from "./rateLimit.js";
@@ -68,12 +68,14 @@ export function registerStudentPassword(app, options) {
   const requestsByEmail = createRateLimiter({ ...requestEmailLimit, now });
   const resetsByIp = createRateLimiter({ ...requestIpLimit, now });
 
-  async function sendCode(student, kind, { validity, validityMs }, courseId) {
+  const changesByStudent = createRateLimiter({ ...requestEmailLimit, now });
+
+  async function sendCode(student, kind, { validity, validityMs }, { courseId, newEmail } = {}) {
     const code = createAccessCode();
-    await repository.savePasswordToken({ tokenHash: hashToken(normalizeAccessCode(code)), studentId: student.id, courseId, expiresAtMs: now() + validityMs });
+    await repository.savePasswordToken({ tokenHash: hashToken(normalizeAccessCode(code)), studentId: student.id, courseId, newEmail, expiresAtMs: now() + validityMs });
     // After "#" the code does not reach server logs.
-    const url = `${publicUrl}/senha#${code}`;
-    await mailer.sendMail(buildAccessEmail({ kind, name: student.name, email: student.email, code, url, validity, ...mail }));
+    const url = newEmail ? `${publicUrl}/aluno` : `${publicUrl}/senha#${code}`;
+    await mailer.sendMail(buildAccessEmail({ kind, name: student.name, email: newEmail ?? student.email, code, url, validity, ...mail }));
   }
   const ONE_HOUR = { validity: "1 hora", validityMs: HOUR_MS };
   const ONE_WEEK = { validity: "7 dias", validityMs: 7 * 24 * HOUR_MS };
@@ -112,9 +114,9 @@ export function registerStudentPassword(app, options) {
     // Whoever is already registered gets the code of the password instead.
     const known = await repository.findStudentByEmail(email);
     const send = async () => {
-      if (known) return sendCode(known, "password", ONE_HOUR, course?.id);
+      if (known) return sendCode(known, "password", ONE_HOUR, { courseId: course?.id });
       const id = await repository.insertStudent({ name, email, approval: "waiting" });
-      return sendCode({ id, name, email }, "signup", ONE_HOUR, course?.id);
+      return sendCode({ id, name, email }, "signup", ONE_HOUR, { courseId: course?.id });
     };
     send().catch((error) => logError(request, error, "Falha no cadastro pelo aluno"));
     return { ok: true };
@@ -136,17 +138,51 @@ export function registerStudentPassword(app, options) {
     return { ok: true };
   });
 
+  /** First step of an e-mail change: a code to the new address. The old one stays valid until then. */
+  app.post(`${STUDENT_PATH}/email`, { preHandler: originGuard }, async (request, reply) => {
+    const current = await students.read(request);
+    if (!current) return fail(reply, 401, "NAO_AUTENTICADO");
+    if (!mailer) throw new CertificateError("EMAIL_DESLIGADO", 503);
+    const newEmail = normalizeEmail(request.body?.email);
+    if (!newEmail) throw new CertificateError("CAMPO_OBRIGATORIO", 400, "email");
+    if (newEmail === current.email) throw new CertificateError("EMAIL_IGUAL", 400, "email");
+    if (!changesByStudent.hit(current.id)) throw new CertificateError("MUITAS_TENTATIVAS", 429);
+    const { password_hash: hash } = await repository.findStudentByEmail(current.email);
+    if (!(await verifyPassword(request.body?.password, hash))) throw new CertificateError("SENHA_INCORRETA", 403, "password");
+    if (!requestsByEmail.hit(newEmail)) throw new CertificateError("MUITAS_TENTATIVAS", 429);
+    // Same answer when the address belongs to someone else: it must not tell who is a student.
+    if (!(await repository.findStudentByEmail(newEmail))) {
+      sendCode(current, "email", ONE_HOUR, { newEmail }).catch((error) => logError(request, error, "Falha ao enviar o código do novo e-mail"));
+    }
+    return { ok: true };
+  });
+
+  app.post(`${STUDENT_PATH}/email/confirmar`, { preHandler: originGuard }, async (request, reply) => {
+    const current = await students.read(request);
+    if (!current) return fail(reply, 401, "NAO_AUTENTICADO");
+    if (!resetsByIp.hit(request.ip)) throw new CertificateError("MUITAS_TENTATIVAS", 429);
+    const email = await repository.takeEmailToken(hashToken(normalizeAccessCode(request.body?.code)), current.id, now());
+    if (!email) throw new CertificateError("CODIGO_INVALIDO", 410, "code");
+    // Someone may have registered it meanwhile.
+    if (await repository.findStudentByEmail(email)) throw new CertificateError("EMAIL_EM_USO", 409, "email");
+    await repository.updateStudent(current.id, { name: current.name, email });
+    // Codes sent to the old address and the other sessions stop working.
+    await repository.clearStudentAccess(current.id);
+    await students.open(reply, current.id);
+    return { ok: true };
+  });
+
   app.post(`${STUDENT_PATH}/sair`, { preHandler: originGuard }, async (request, reply) => {
     await students.close(request, reply);
     return { ok: true };
   });
 
   return {
-    async invite(request, student) {
+    async invite(request, student, kind = "invitation") {
       if (!mailer) throw new CertificateError("EMAIL_DESLIGADO", 503);
       if (!student.email) throw new CertificateError("SEM_EMAIL", 409);
       try {
-        await sendCode(student, "invitation", ONE_WEEK);
+        await sendCode(student, kind, ONE_WEEK);
       } catch (error) {
         logError(request, error, "Falha ao enviar o convite do aluno");
         throw new CertificateError("ERRO_ENVIO", 502);

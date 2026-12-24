@@ -1,22 +1,23 @@
 import { useState } from "react";
 import { Button, Field, Panel } from "@borgonove/ui";
+import { hasTimes } from "../../shared/schedule";
 
 const FIELDS = [
-  { key: "schedule", label: "Horário", hint: "Por exemplo: das 8h às 17h, com almoço incluso", maxLength: 160 },
+  { key: "schedule", label: "Sobre o horário (opcional)", hint: "Os dias e horários vêm dos dados do curso. Por exemplo: almoço incluso, das 12h às 13h", maxLength: 160 },
   { key: "address", label: "Local com endereço", maxLength: 200 },
   { key: "price", label: "Preço", hint: "Por exemplo: R$ 250 em até 3x sem juros", maxLength: 120 },
   { key: "signup_note", label: "O que levar (opcional)", maxLength: 300 },
 ];
 
 /** Opens and closes the public sign-up page of the course. */
-export default function SignupSettings({ course, publicUrl, busy, run, setNotice }) {
+export default function SignupSettings({ course, days, publicUrl, busy, run, setNotice }) {
   const [form, setForm] = useState(() => ({
     signup_open: Boolean(course.signup_open),
     ...Object.fromEntries(FIELDS.map(({ key }) => [key, course[key]])),
   }));
   const path = `/inscricao/${course.id}`;
   const hidden = Boolean(course.hidden);
-  const filled = Boolean(course.schedule && course.address && course.price);
+  const filled = Boolean((course.schedule || hasTimes(days)) && course.address && course.price);
 
   const toggleHome = () =>
     run(`cursos/${course.id}/visibilidade`, { method: "PUT", body: { hidden: !hidden } }, () =>
@@ -66,7 +67,7 @@ export default function SignupSettings({ course, publicUrl, busy, run, setNotice
         <Button variant="secondary" disabled={busy} onClick={toggleHome}>{hidden ? "Mostrar na página inicial" : "Ocultar da página inicial"}</Button>
         <p className="ui-muted">
           {hidden && "Oculto: o curso não aparece na página inicial do site. O link da inscrição continua valendo."}
-          {!hidden && (filled ? "O curso aparece na página inicial do site até a data dele." : "Para aparecer na página inicial do site, preencha horário, local e preço e salve.")}
+          {!hidden && (filled ? "O curso aparece na página inicial do site até a data dele." : "Para aparecer na página inicial do site, preencha os horários dos dias, o local e o preço e salve.")}
         </p>
       </div>
     </Panel>
