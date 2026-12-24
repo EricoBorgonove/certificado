@@ -7,6 +7,7 @@ import Aluno from "./pages/Aluno";
 import Cadastro from "./pages/Cadastro";
 import Certificado from "./pages/Certificado";
 import Entrar from "./pages/Entrar";
+import Inscricao from "./pages/Inscricao";
 import Inicio from "./pages/Inicio";
 import Senha from "./pages/Senha";
 
@@ -35,6 +36,7 @@ export default function App() {
               <Route path="/aluno" element={<Aluno />} />
               <Route path="/entrar" element={<Entrar />} />
               <Route path="/cadastro" element={<Cadastro />} />
+              <Route path="/inscricao/:id" element={<Inscricao />} />
               <Route path="/senha" element={<Senha />} />
               <Route path="/admin/login" element={<Navigate to="/entrar" replace />} />
               <Route path="/admin" element={<RequireAdmin><AdminCursos /></RequireAdmin>} />

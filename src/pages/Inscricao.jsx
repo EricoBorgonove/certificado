@@ -1,0 +1,123 @@
+import { useEffect, useState } from "react";
+import { useNavigate, useParams } from "react-router-dom";
+import { Button, Field, Notice, PageTemplate, Panel } from "@borgonove/ui";
+import { studentApi } from "../studentApi";
+import { formatFullDate, useText, useTitle, whatsappUrl } from "../text";
+
+/** Undefined while loading; `course` is null when the sign-up is closed. */
+async function loadPage(id) {
+  const [course, area] = await Promise.all([
+    fetch(`/api/inscricao/${encodeURIComponent(id)}`)
+      .then((response) => response.json())
+      .catch(() => ({ ok: false })),
+    studentApi(),
+  ]);
+  return {
+    failed: !course.ok && course.error !== "INSCRICAO_FECHADA",
+    course: course.ok ? course.course : null,
+    student: area.authenticated ? area.student : null,
+    enrolled: Boolean(area.courses?.some((item) => item.courseId === course.course?.id)),
+  };
+}
+
+function Details({ course }) {
+  const { t, language } = useText();
+  const rows = [
+    [t.date, formatFullDate(course.date, language)],
+    [t.schedule, course.schedule],
+    [t.place, course.address],
+    [t.price, course.price],
+    [t.instructor, course.instructor],
+    [t.content, course.content],
+    [t.signupNote, course.note],
+  ].filter(([, value]) => value);
+  return (
+    <Panel title={t.aboutCourse}>
+      <dl className="grid gap-5">
+        {rows.map(([label, value]) => (
+          <div key={label}>
+            <dt className="ui-muted text-sm">{label}</dt>
+            <dd className="mt-1 break-words font-semibold leading-relaxed">{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </Panel>
+  );
+}
+
+/** Public page of a course: the student signs up and enters it as pre-enrolled. */
+export default function Inscricao() {
+  const { id } = useParams();
+  const { t } = useText();
+  const navigate = useNavigate();
+  const [page, setPage] = useState();
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const course = page?.course;
+  useTitle(course?.name ?? t.enrollTitle);
+
+  useEffect(() => {
+    let active = true;
+    loadPage(id).then((data) => {
+      if (active) setPage(data);
+    });
+    return () => {
+      active = false;
+    };
+  }, [id]);
+
+  if (!page) return <PageTemplate><p role="status">{t.loadingArea}</p></PageTemplate>;
+
+  const doubts = (
+    <p className="ui-muted">
+      {t.doubts} <a className="underline" href={whatsappUrl(course?.name)} target="_blank" rel="noreferrer">WhatsApp (92) 98255-3114</a>.
+    </p>
+  );
+
+  if (!course) {
+    return (
+      <PageTemplate eyebrow={t.eyebrow} title={page.failed ? t.errorTitle : t.enrollClosed} description={page.failed ? t.errorText : t.enrollClosedText}>
+        {doubts}
+      </PageTemplate>
+    );
+  }
+
+  async function submit(event) {
+    event.preventDefault();
+    setBusy(true);
+    const result = page.student
+      ? await studentApi("/inscricao", { courseId: course.id })
+      : await studentApi("/cadastro/novo", { name, email, courseId: course.id });
+    setBusy(false);
+    if (!result.ok) setError(result.field === "name" ? t.nameRequired : (t.loginErrors[result.error] ?? t.errorText));
+    else if (page.student) navigate("/aluno");
+    else navigate("/senha", { state: { sentTo: email.trim(), signupPage: `/inscricao/${course.id}` } });
+  }
+
+  return (
+    <PageTemplate eyebrow={t.enrollOpen} title={course.name} description={t.enrollDescription}>
+      <div className="grid items-start gap-8 lg:grid-cols-2">
+        <Details course={course} />
+        <Panel as="form" title={t.enrollTitle} onSubmit={submit} noValidate>
+          {error && <Notice tone="error">{error}</Notice>}
+          {page.enrolled && <Notice>{t.alreadyEnrolled}</Notice>}
+          {!page.student && (
+            <>
+              <p className="ui-muted">{t.enrollSteps}</p>
+              <Field label={t.fullName} hint={t.fullNameHint} value={name} onChange={(event) => setName(event.target.value)} autoComplete="name" maxLength={120} />
+              <Field label={t.email} type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" maxLength={254} />
+            </>
+          )}
+          {page.student && !page.enrolled && <p className="ui-muted">{t.enrollAs(page.student.name, page.student.email)}</p>}
+          <div className="ui-actions">
+            {page.enrolled ? <Button to="/aluno">{t.openArea}</Button> : <Button type="submit" disabled={busy}>{t.enroll}</Button>}
+            {!page.student && <Button to="/entrar" state={{ studentPage: `/inscricao/${course.id}` }} variant="secondary">{t.haveAccount}</Button>}
+          </div>
+          {doubts}
+        </Panel>
+      </div>
+    </PageTemplate>
+  );
+}
