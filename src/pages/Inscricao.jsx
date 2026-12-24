@@ -37,7 +37,7 @@ function Details({ course }) {
         {rows.map(([label, value]) => (
           <div key={label}>
             <dt className="ui-muted text-sm">{label}</dt>
-            <dd className="mt-1 break-words font-semibold leading-relaxed">{value}</dd>
+            <dd className="mt-1 break-words first-letter:uppercase font-semibold leading-relaxed">{value}</dd>
           </div>
         ))}
       </dl>
