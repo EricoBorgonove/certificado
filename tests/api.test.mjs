@@ -126,6 +126,11 @@ describe("API", () => {
     });
   }
 
+  function upload(courseId, fileName, content, headers = {}) {
+    const query = new URLSearchParams({ titulo: "Slides", nome: fileName });
+    return call("POST", `cursos/${courseId}/arquivos?${query}`, Buffer.from(content), { "content-type": "application/octet-stream", ...headers });
+  }
+
   async function courseWith(names) {
     const { course } = (await call("POST", "cursos", COURSE)).json();
     const { participants } = (await call("POST", `cursos/${course.id}/alunos`, { names })).json();
@@ -421,6 +426,26 @@ describe("API", () => {
     assert.deepEqual(statuses, ["finished", "enrolled", "pending", "canceled"]);
     const after = (await call("DELETE", `cursos/${course.id}/chamada/2027-01-08`)).json();
     assert.deepEqual(after.classes.map((day) => day.date), ["2027-01-07"]);
+  });
+
+  test("materiais: links só da web e arquivos dos tipos aceitos, por curso", async () => {
+    const { course } = await courseWith(["Ana Souza"]);
+    const link = (url) => call("POST", `cursos/${course.id}/links`, { title: "Vídeo", url });
+    for (const url of ["javascript:alert(1)", "exemplo", ""]) assert.equal((await link(url)).json().error, "LINK_INVALIDO");
+    assert.equal((await link("https://exemplo.com/v?a=1")).json().materials[0].url, "https://exemplo.com/v?a=1");
+
+    assert.equal((await upload(course.id, "pagina.html", "<b>")).json().error, "TIPO_DE_ARQUIVO");
+    assert.equal((await upload(course.id, "aula.pdf", "%PDF-1", { cookie: "" })).statusCode, 401);
+    assert.equal((await upload(course.id, "aula.pdf", Buffer.alloc(25 * 1024 * 1024 + 1))).statusCode, 413);
+    assert.equal((await upload(course.id, "vazio.pdf", "")).json().error, "ARQUIVO_VAZIO");
+    const { materials } = (await upload(course.id, "Aula 1 – introdução.pdf", "%PDF-1")).json();
+    assert.deepEqual([materials[1].title, materials[1].file_size], ["Slides", 6]);
+    const file = await call("GET", `materiais/${materials[1].id}`);
+    assert.equal(file.body, "%PDF-1");
+    assert.equal(file.headers["content-type"], "application/pdf");
+    assert.match(file.headers["content-disposition"], /^inline; filename="Aula 1  introducao.pdf"; filename\*=UTF-8''Aula%201/);
+    assert.equal((await call("GET", `materiais/${materials[0].id}`)).statusCode, 404);
+    assert.equal((await call("DELETE", `materiais/${materials[1].id}`)).json().materials.length, 1);
   });
 
   test("consultas a códigos inexistentes são limitadas", async () => {
