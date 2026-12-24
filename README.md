@@ -40,11 +40,15 @@ painel; com o e-mail e a senha do aluno, a área dele. As permissões são separ
 2. **Curso**: crie o curso e inclua os alunos, já cadastrados ou colando a lista.
 3. **Situação** da matrícula: Pré-matriculado (ainda não pagou), Matriculado, Finalizado ou Cancelado.
 4. **Chamada**: uma por dia de aula, com os matriculados e finalizados.
-5. **Certificados**: **Emitir** vale para os finalizados, a partir da data do curso.
+5. **Materiais**: arquivos de até 25 MB ou links, por curso. O aluno matriculado ou finalizado vê na área dele,
+   junto da própria frequência e do certificado; o pré-matriculado e o cancelado não veem.
+6. **Certificados**: **Emitir** vale para os finalizados, a partir da data do curso.
 
 - **Código**: `IEC-2027-7K4M9Q`. O final é aleatório, para ninguém listar a turma trocando o número.
 - **E-mail**: na lista, escreva `Ana Souza; ana@exemplo.com`. Envie um teste para você e depois
   para a turma. Cada aluno recebe o link e o PDF; quem já recebeu não entra no próximo envio.
+- **Arquivos**: ficam no banco, sem volume no Dokploy, e entram no backup dele. Os tipos aceitos e o limite estão em
+  `shared/materials.js`.
 - **Campos do cadastro**: a lista e os obrigatórios ficam em `shared/profile.js`.
 - **Privacidade**: o banco guarda os dados pessoais do aluno, que só aparecem para ele e no painel. A página pública mostra o que está no
   certificado e não aparece em buscadores.
