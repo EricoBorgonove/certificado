@@ -14,9 +14,19 @@ export function schemaStatements() {
     .filter(Boolean);
 }
 
-/** Creates the certificate tables that are missing. */
+// Columns added after the first release, for tables that already exist.
+const ADDED_COLUMNS = [
+  ["cert_participants", "email", "VARCHAR(254) NULL AFTER name"],
+  ["cert_participants", "emailed_at", "DATETIME NULL AFTER revoked_at"],
+];
+
+/** Creates the certificate tables and columns that are missing. */
 export async function migrateCertificates(pool) {
   for (const statement of schemaStatements()) await pool.query(statement);
+  for (const [table, column, definition] of ADDED_COLUMNS) {
+    const [found] = await pool.query(`SHOW COLUMNS FROM ${table} LIKE ?`, [column]);
+    if (found.length === 0) await pool.query(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+  }
 }
 
 export const COURSE_FIELDS = [
@@ -32,7 +42,7 @@ export const COURSE_FIELDS = [
 ];
 
 const COURSE_COLUMNS = `c.id, ${COURSE_FIELDS.map((field) => `c.${field}`).join(", ")}`;
-const PARTICIPANT_COLUMNS = "id, course_id, name, attended, code, issued_at, revoked_at";
+const PARTICIPANT_COLUMNS = "id, course_id, name, email, attended, code, issued_at, revoked_at, emailed_at";
 
 /**
  * Every query of the certificates app. tests/memoryRepository.mjs
@@ -94,12 +104,12 @@ export function createCertificateRepository(pool) {
       return participant ?? null;
     },
 
-    async insertParticipant(courseId, name) {
-      await rows("INSERT INTO cert_participants (course_id, name) VALUES (?, ?)", [courseId, name]);
+    async insertParticipant(courseId, { name, email }) {
+      await rows("INSERT INTO cert_participants (course_id, name, email) VALUES (?, ?, ?)", [courseId, name, email]);
     },
 
-    async updateParticipant(id, { name, attended }) {
-      await rows("UPDATE cert_participants SET name = ?, attended = ? WHERE id = ?", [name, attended ? 1 : 0, id]);
+    async updateParticipant(id, { name, email, attended }) {
+      await rows("UPDATE cert_participants SET name = ?, email = ?, attended = ? WHERE id = ?", [name, email, attended ? 1 : 0, id]);
     },
 
     /** Removes a participant without a certificate. */
@@ -116,6 +126,10 @@ export function createCertificateRepository(pool) {
         id,
       ]);
       return result.affectedRows > 0;
+    },
+
+    async setEmailed(id, emailedAt) {
+      await rows("UPDATE cert_participants SET emailed_at = ? WHERE id = ?", [emailedAt, id]);
     },
 
     async setRevoked(id, revokedAt) {

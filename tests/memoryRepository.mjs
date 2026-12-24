@@ -43,11 +43,11 @@ export function createMemoryCertificates() {
     async findParticipantByCode(code) {
       return copy(participants.find((item) => item.code === code));
     },
-    async insertParticipant(courseId, name) {
-      participants.push({ id: nextId++, course_id: courseId, name, attended: 0, code: null, issued_at: null, revoked_at: null });
+    async insertParticipant(courseId, { name, email }) {
+      participants.push({ id: nextId++, course_id: courseId, name, email, attended: 0, code: null, issued_at: null, revoked_at: null, emailed_at: null });
     },
-    async updateParticipant(id, { name, attended }) {
-      Object.assign(participant(id), { name, attended: attended ? 1 : 0 });
+    async updateParticipant(id, { name, email, attended }) {
+      Object.assign(participant(id), { name, email, attended: attended ? 1 : 0 });
     },
     async deleteParticipant(id) {
       const index = participants.findIndex((item) => item.id === id && !item.code);
@@ -60,6 +60,9 @@ export function createMemoryCertificates() {
       if (item.code) return false;
       Object.assign(item, { code, issued_at: issuedAt });
       return true;
+    },
+    async setEmailed(id, emailedAt) {
+      participant(id).emailed_at = emailedAt;
     },
     async setRevoked(id, revokedAt) {
       participant(id).revoked_at = revokedAt;

@@ -87,6 +87,24 @@ export function normalizeName(value) {
   return name;
 }
 
+const EMAIL_PATTERN = /^[^\s@<>()[\]\\,;:"]+@[a-z0-9-]+(\.[a-z0-9-]+)+$/i;
+
+/** The address in lower case, or null when there is none. */
+export function normalizeEmail(value) {
+  const email = cleanText(value).toLowerCase();
+  if (!email) return null;
+  if (email.length > 254 || !EMAIL_PATTERN.test(email)) throw new CertificateError("EMAIL_INVALIDO", 400, "email");
+  return email;
+}
+
+/** One line of the pasted list: the name and, after it, the e-mail (optional). */
+export function parseStudentLine(line) {
+  const text = cleanText(line);
+  const found = text.split(/[\s,;<>]+/).find((part) => part.includes("@"));
+  const name = found ? text.replace(found, "").replace(/[\s,;<>]+$/, "") : text;
+  return { name: normalizeName(name), email: normalizeEmail(found) };
+}
+
 const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const SIGNATURE_MAX_BYTES = 400 * 1024;
 

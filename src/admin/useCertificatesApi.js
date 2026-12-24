@@ -12,6 +12,10 @@ const ERRORS = {
   LISTA_LONGA: "Cole no máximo 300 nomes por vez.",
   CURSO_NAO_REALIZADO: "Os certificados só podem ser emitidos a partir da data do curso.",
   JA_EMITIDO: "Este aluno já tem certificado. Cancele o certificado em vez de remover o aluno.",
+  EMAIL_INVALIDO: "Um dos e-mails não é válido. Confira e tente de novo.",
+  EMAIL_DESLIGADO: "O envio por e-mail está desligado: faltam SMTP_USER e SMTP_PASS no Dokploy.",
+  ERRO_ENVIO: "O servidor de e-mail não aceitou o envio. Confira as variáveis SMTP no Dokploy.",
+  SEM_EMAIL: "Este aluno está sem e-mail. Clique em Editar para incluir.",
   CSRF_INVALIDO: "Sua sessão mudou. Recarregue a página e tente de novo.",
 };
 

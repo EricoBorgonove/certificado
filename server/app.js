@@ -9,7 +9,8 @@ import { createRateLimiter } from "./rateLimit.js";
 import { fail, registerAdminAuth } from "./adminAuth.js";
 import { securityHeaders } from "./security.js";
 import { renderCertificate } from "./pdf.js";
-import { CertificateError, createCode, normalizeCode, normalizeCourse, normalizeName, parseId, parseSignature } from "./rules.js";
+import { buildCertificateEmail } from "./email.js";
+import { CertificateError, createCode, normalizeCode, normalizeCourse, normalizeEmail, normalizeName, parseId, parseSignature, parseStudentLine } from "./rules.js";
 
 const MAX_NAMES = 300;
 
@@ -25,6 +26,9 @@ export async function buildCertificatesApp({
   // Login (db.js) and certificates (repository.js).
   authRepository = unavailableRepository(),
   repository = unavailableRepository(),
+  // Nodemailer transport, or null while SMTP is not configured.
+  mailer = null,
+  mail = {},
   production = false,
   allowedOrigins = [],
   trustProxy = "loopback,linklocal,uniquelocal",
@@ -150,7 +154,19 @@ export async function buildCertificatesApp({
           course: { ...course, has_signature: Boolean(signature) },
           participants: await repository.listParticipants(id),
           publicUrl,
+          emailEnabled: Boolean(mailer),
         };
+      }
+
+      async function sendCertificate(request, { course, name, email, code, url }) {
+        if (!mailer) throw new CertificateError("EMAIL_DESLIGADO", 503);
+        const pdf = await renderCertificate({ course, name, code, validationUrl: url });
+        try {
+          await mailer.sendMail(buildCertificateEmail({ course, name, email, code, url, pdf, ...mail }));
+        } catch (error) {
+          logError(request, error, "Falha ao enviar certificado por e-mail");
+          throw new CertificateError("ERRO_ENVIO", 502);
+        }
       }
 
       routes.get("/cursos", async () => ({ ok: true, courses: await repository.listCourses() }));
@@ -196,16 +212,20 @@ export async function buildCertificatesApp({
       routes.post("/cursos/:id/alunos", async (request) => {
         const course = await courseOf(request);
         const input = Array.isArray(request.body?.names) ? request.body.names : [];
-        const names = input.filter((name) => String(name).trim()).map(normalizeName);
-        if (names.length === 0) throw new CertificateError("CAMPO_OBRIGATORIO", 400, "names");
-        if (names.length > MAX_NAMES) throw new CertificateError("LISTA_LONGA", 400, "names");
-        // Pasting the same list again adds only the new names.
+        const students = input.filter((line) => String(line ?? "").trim()).map(parseStudentLine);
+        if (students.length === 0) throw new CertificateError("CAMPO_OBRIGATORIO", 400, "names");
+        if (students.length > MAX_NAMES) throw new CertificateError("LISTA_LONGA", 400, "names");
+        // Pasting the same list again adds the new names and the e-mails that were missing.
         const existing = await repository.listParticipants(course.id);
-        const known = new Set(existing.map((participant) => participant.name.toLowerCase()));
-        for (const name of names) {
-          if (known.has(name.toLowerCase())) continue;
-          known.add(name.toLowerCase());
-          await repository.insertParticipant(course.id, name);
+        const known = new Map(existing.map((participant) => [participant.name.toLowerCase(), participant]));
+        for (const student of students) {
+          const key = student.name.toLowerCase();
+          const current = known.get(key);
+          if (!current) await repository.insertParticipant(course.id, student);
+          else if (current.id && !current.email && student.email) {
+            await repository.updateParticipant(current.id, { ...current, email: student.email });
+          }
+          known.set(key, { ...current, email: current?.email || student.email });
         }
         return details(course.id);
       });
@@ -216,6 +236,7 @@ export async function buildCertificatesApp({
         if (participant.code && !attended) throw new CertificateError("JA_EMITIDO", 409);
         await repository.updateParticipant(participant.id, {
           name: request.body?.name === undefined ? participant.name : normalizeName(request.body.name),
+          email: request.body?.email === undefined ? participant.email : normalizeEmail(request.body.email),
           attended: Boolean(attended),
         });
         return details(participant.course_id);
@@ -232,6 +253,37 @@ export async function buildCertificatesApp({
         if (!participant.code) throw new CertificateError("NAO_EMITIDO", 409);
         await repository.setRevoked(participant.id, request.body?.revoked === false ? null : dbNow());
         return details(participant.course_id);
+      });
+
+      routes.post("/alunos/:id/enviar", async (request) => {
+        const participant = await participantOf(request);
+        if (!participant.code) throw new CertificateError("NAO_EMITIDO", 409);
+        if (participant.revoked_at) throw new CertificateError("REVOGADO", 409);
+        if (!participant.email) throw new CertificateError("SEM_EMAIL", 409);
+        await sendCertificate(request, {
+          course: await repository.findCourse(participant.course_id),
+          name: participant.name,
+          email: participant.email,
+          code: participant.code,
+          url: validationUrl(participant.code),
+        });
+        await repository.setEmailed(participant.id, dbNow());
+        return details(participant.course_id);
+      });
+
+      /** Sends the sample certificate, to check the message before the class gets it. */
+      routes.post("/cursos/:id/email-teste", async (request) => {
+        const course = await courseOf(request);
+        const email = normalizeEmail(request.body?.email);
+        if (!email) throw new CertificateError("CAMPO_OBRIGATORIO", 400, "email");
+        await sendCertificate(request, {
+          course,
+          name: "Nome Completo do Aluno",
+          email,
+          code: `${course.code_prefix}-${course.event_date.slice(0, 4)}-MODELO`,
+          url: publicUrl,
+        });
+        return details(course.id);
       });
 
       /** Issues for everyone who attended and has no certificate yet. */

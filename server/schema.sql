@@ -26,10 +26,13 @@ CREATE TABLE IF NOT EXISTS cert_participants (
   id INT UNSIGNED NOT NULL AUTO_INCREMENT,
   course_id INT UNSIGNED NOT NULL,
   name VARCHAR(120) NOT NULL,
+  email VARCHAR(254) NULL,
   attended TINYINT(1) NOT NULL DEFAULT 0,
   code VARCHAR(24) NULL,
   issued_at DATETIME NULL,
   revoked_at DATETIME NULL,
+  -- Last time the certificate was sent by e-mail.
+  emailed_at DATETIME NULL,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
   UNIQUE KEY uq_cert_participants_code (code),

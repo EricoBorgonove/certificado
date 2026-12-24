@@ -1,5 +1,7 @@
+import { isIP } from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import nodemailer from "nodemailer";
 import { buildCertificatesApp } from "./app.js";
 import { readConfig } from "./config.js";
 import { createAuthRepository, createPool, readDbConfig } from "./db.js";
@@ -9,12 +11,31 @@ const config = readConfig();
 const dbConfig = readDbConfig();
 const pool = dbConfig.configured ? createPool(dbConfig) : null;
 
+const { smtp } = config;
+const mailer =
+  smtp.user && smtp.pass
+    ? nodemailer.createTransport({
+        host: smtp.host,
+        port: smtp.port,
+        secure: smtp.secure,
+        // With port 587, refuse to send unless the server upgrades to TLS.
+        requireTLS: !smtp.secure,
+        auth: { user: smtp.user, pass: smtp.pass },
+        tls: { minVersion: "TLSv1.2", ...(isIP(smtp.host) ? {} : { servername: smtp.host }) },
+        connectionTimeout: 10_000,
+        greetingTimeout: 10_000,
+        socketTimeout: 20_000,
+      })
+    : null;
+
 const app = await buildCertificatesApp({
   distDir: path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "dist"),
   publicUrl: config.publicUrl,
   linkedinOrganizationId: config.linkedinOrganizationId,
   authRepository: pool ? createAuthRepository(pool) : undefined,
   repository: pool ? createCertificateRepository(pool) : undefined,
+  mailer,
+  mail: config.mail,
   production: config.production,
   trustProxy: config.trustProxy,
   timezone: dbConfig.timezone,
@@ -23,6 +44,8 @@ const app = await buildCertificatesApp({
 
 if (pool) await migrateCertificates(pool);
 else app.log.warn("DB_NAME/DB_USER ausentes: a validação e o painel vão responder com erro.");
+
+if (!mailer) app.log.warn("SMTP_USER/SMTP_PASS ausentes: o envio por e-mail está desligado.");
 
 for (const signal of ["SIGINT", "SIGTERM"]) {
   process.on(signal, () => {

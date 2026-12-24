@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { beforeEach, describe, test } from "node:test";
 import bcrypt from "bcryptjs";
 import { buildCertificatesApp } from "../server/app.js";
-import { CODE_PATTERN, createCode, longDate, normalizeCode, normalizeCourse } from "../server/rules.js";
+import { CODE_PATTERN, createCode, longDate, normalizeCode, normalizeCourse, parseStudentLine } from "../server/rules.js";
 import { schemaStatements } from "../server/repository.js";
 import { createMemoryAuth, createMemoryCertificates } from "./memoryRepository.mjs";
 
@@ -48,6 +48,15 @@ describe("regras", () => {
     assert.equal(longDate("2027-03-01"), "1º de março de 2027");
   });
 
+  test("lê nome e e-mail em uma linha", () => {
+    for (const line of ["Ana Souza; Ana@Exemplo.com", "Ana Souza, ana@exemplo.com", "Ana Souza <ana@exemplo.com>", "Ana Souza\tana@exemplo.com"]) {
+      assert.deepEqual(parseStudentLine(line), { name: "Ana Souza", email: "ana@exemplo.com" });
+    }
+    assert.deepEqual(parseStudentLine("Ana  Souza"), { name: "Ana Souza", email: null });
+    assert.throws(() => parseStudentLine("Ana Souza; ana@exemplo"), (error) => error.code === "EMAIL_INVALIDO");
+    assert.throws(() => parseStudentLine("ana@exemplo.com"), (error) => error.field === "name");
+  });
+
   test("o esquema cria só as tabelas dos certificados", () => {
     const statements = schemaStatements();
     assert.equal(statements.length, 2);
@@ -59,11 +68,21 @@ describe("API", () => {
   let app;
   let clock;
   let session;
+  let mailer;
 
   beforeEach(async () => {
     clock = Date.parse("2027-01-08T21:00:00Z");
     const authRepository = createMemoryAuth({ username: "erico", passwordHash: HASH });
+    mailer = {
+      sent: [],
+      async sendMail(message) {
+        if (this.failure) throw this.failure;
+        this.sent.push(message);
+      },
+    };
     app = await buildCertificatesApp({
+      mailer,
+      mail: { from: "contato@borgonove.com", replyTo: "contato@borgonove.com" },
       authRepository,
       repository: createMemoryCertificates(),
       logger: false,
@@ -170,6 +189,43 @@ describe("API", () => {
     assert.equal((await app.inject(`/api/certificados/${person.code}/pdf`)).statusCode, 410);
     await call("POST", `alunos/${person.id}/revogar`, { revoked: false });
     assert.equal((await app.inject(`/api/certificados/${person.code}`)).json().status, "valid");
+  });
+
+  test("envia o link e o PDF por e-mail, e registra só o que foi enviado", async () => {
+    const { course, person } = await issueFor("Ana <b> Souza");
+    assert.equal((await call("POST", `alunos/${person.id}/enviar`)).json().error, "SEM_EMAIL");
+    assert.equal((await call("PATCH", `alunos/${person.id}`, { email: "ana@" })).json().error, "EMAIL_INVALIDO");
+    await call("PATCH", `alunos/${person.id}`, { email: "ana@exemplo.com" });
+
+    mailer.failure = new Error("recusado");
+    assert.equal((await call("POST", `alunos/${person.id}/enviar`)).json().error, "ERRO_ENVIO");
+    assert.equal((await call("GET", `cursos/${course.id}`)).json().participants[0].emailed_at, null);
+
+    mailer.failure = null;
+    const after = (await call("POST", `alunos/${person.id}/enviar`)).json();
+    assert.equal(after.participants[0].emailed_at, "2027-01-08 18:00:00");
+    const [message] = mailer.sent;
+    assert.deepEqual(message.envelope, { from: "contato@borgonove.com", to: "ana@exemplo.com" });
+    assert.match(message.text, new RegExp(`/c/${person.code}\\n`));
+    assert.equal(message.attachments[0].content.subarray(0, 5).toString(), "%PDF-");
+    assert.ok(!JSON.stringify((await app.inject(`/api/certificados/${person.code}`)).json()).includes("exemplo.com"));
+
+    await call("POST", `alunos/${person.id}/revogar`);
+    assert.equal((await call("POST", `alunos/${person.id}/enviar`)).json().error, "REVOGADO");
+    assert.equal((await call("POST", `alunos/${person.id}/enviar`, undefined, { cookie: "" })).statusCode, 401);
+  });
+
+  test("colar a lista de novo completa os e-mails que faltavam", async () => {
+    const { course } = await courseWith(["Ana Souza"]);
+    const { participants } = (await call("POST", `cursos/${course.id}/alunos`, { names: ["ana souza; ana@exemplo.com", "Bruno Lima; bruno@exemplo.com"] })).json();
+    assert.deepEqual(participants.map((person) => [person.name, person.email]), [["Ana Souza", "ana@exemplo.com"], ["Bruno Lima", "bruno@exemplo.com"]]);
+  });
+
+  test("o teste de e-mail usa o modelo", async () => {
+    const { course } = await courseWith(["Ana Souza"]);
+    assert.equal((await call("POST", `cursos/${course.id}/email-teste`, { email: "" })).statusCode, 400);
+    assert.equal((await call("POST", `cursos/${course.id}/email-teste`, { email: "erico@exemplo.com" })).statusCode, 200);
+    assert.match(mailer.sent[0].text, /IEC-2027-MODELO/);
   });
 
   test("consultas a códigos inexistentes são limitadas", async () => {
