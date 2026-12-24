@@ -1,0 +1,112 @@
+import { randomInt } from "node:crypto";
+
+export class CertificateError extends Error {
+  constructor(code, status = 400, field) {
+    super(code);
+    this.code = code;
+    this.status = status;
+    this.field = field;
+  }
+}
+
+// No 0/O, 1/I/L: the code is also typed by hand from the printed page.
+const CODE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
+const CODE_RANDOM_LENGTH = 6;
+export const CODE_PATTERN = /^[A-Z0-9]{2,8}-\d{4}-[A-Z0-9]{6}$/;
+
+/**
+ * IEC-2027-7K4M9Q. The last part is random, not a sequence: with
+ * consecutive numbers anyone could list the names of the whole class.
+ */
+export function createCode(prefix, eventDate) {
+  let random = "";
+  for (let i = 0; i < CODE_RANDOM_LENGTH; i += 1) random += CODE_ALPHABET[randomInt(CODE_ALPHABET.length)];
+  return `${prefix}-${eventDate.slice(0, 4)}-${random}`;
+}
+
+/** The code as stored, or null when it cannot be one. */
+export function normalizeCode(value) {
+  const code = String(value ?? "")
+    .trim()
+    .toUpperCase()
+    .replace(/[\s\u2010-\u2015]+/g, (match) => (/^\s+$/.test(match) ? "" : "-"));
+  return CODE_PATTERN.test(code) ? code : null;
+}
+
+export function parseId(value) {
+  const id = typeof value === "number" ? value : /^\d{1,10}$/.test(String(value ?? "")) ? Number(value) : NaN;
+  return Number.isSafeInteger(id) && id > 0 ? id : null;
+}
+
+export function cleanText(value) {
+  return String(value ?? "")
+    .normalize("NFC")
+    .replace(/\p{Cc}+/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export function isValidDate(value) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
+const TEXT_LIMITS = {
+  name: 160,
+  completion_text: 80,
+  place: 80,
+  content: 600,
+  instructor_name: 120,
+  instructor_role: 120,
+};
+const OPTIONAL = new Set(["content"]);
+
+export function normalizeCourse(input) {
+  const course = {};
+  for (const [field, limit] of Object.entries(TEXT_LIMITS)) {
+    course[field] = cleanText(input?.[field]);
+    if (!course[field] && !OPTIONAL.has(field)) throw new CertificateError("CAMPO_OBRIGATORIO", 400, field);
+    if (course[field].length > limit) throw new CertificateError("TEXTO_LONGO", 400, field);
+  }
+  course.event_date = String(input?.event_date ?? "");
+  if (!isValidDate(course.event_date)) throw new CertificateError("DATA_INVALIDA", 400, "event_date");
+  course.hours = Number(input?.hours);
+  if (!Number.isInteger(course.hours) || course.hours < 1 || course.hours > 1000) {
+    throw new CertificateError("CARGA_INVALIDA", 400, "hours");
+  }
+  course.code_prefix = cleanText(input?.code_prefix).toUpperCase();
+  if (!/^[A-Z0-9]{2,8}$/.test(course.code_prefix)) throw new CertificateError("PREFIXO_INVALIDO", 400, "code_prefix");
+  return course;
+}
+
+export function normalizeName(value) {
+  const name = cleanText(value);
+  if (!name) throw new CertificateError("CAMPO_OBRIGATORIO", 400, "name");
+  if (name.length > 120) throw new CertificateError("TEXTO_LONGO", 400, "name");
+  return name;
+}
+
+const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const SIGNATURE_MAX_BYTES = 400 * 1024;
+
+/** Base64 of a PNG up to 400 KB and 2000 px, or null to remove the signature. */
+export function parseSignature(value) {
+  if (value === null) return null;
+  const image = Buffer.from(String(value ?? ""), "base64");
+  const isPng = image.length > 33 && image.subarray(0, 8).equals(PNG_MAGIC);
+  if (!isPng || image.length > SIGNATURE_MAX_BYTES || image.readUInt32BE(16) > 2000 || image.readUInt32BE(20) > 2000) {
+    throw new CertificateError("ASSINATURA_INVALIDA", 400, "signature");
+  }
+  return image;
+}
+
+const MONTHS = [
+  "janeiro", "fevereiro", "março", "abril", "maio", "junho",
+  "julho", "agosto", "setembro", "outubro", "novembro", "dezembro",
+];
+
+export function longDate(isoDate) {
+  const [year, month, day] = isoDate.split("-").map(Number);
+  return `${day === 1 ? "1º" : day} de ${MONTHS[month - 1]} de ${year}`;
+}

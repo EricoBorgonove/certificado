@@ -1,0 +1,181 @@
+import assert from "node:assert/strict";
+import { beforeEach, describe, test } from "node:test";
+import bcrypt from "bcryptjs";
+import { buildCertificatesApp } from "../server/app.js";
+import { CODE_PATTERN, createCode, longDate, normalizeCode, normalizeCourse } from "../server/rules.js";
+import { schemaStatements } from "../server/repository.js";
+import { createMemoryAuth, createMemoryCertificates } from "./memoryRepository.mjs";
+
+const HOST = "certificados.borgonove.com";
+const PASSWORD = "senha-correta-123";
+const HASH = bcrypt.hashSync(PASSWORD, 4);
+const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgAHggJ/PchI7wAAAABJRU5ErkJggg==";
+const COURSE = {
+  name: "Imersão em Escrita Científica com IA",
+  completion_text: "pela conclusão da",
+  event_date: "2027-01-08",
+  place: "Manaus (AM)",
+  hours: 8,
+  content: "",
+  instructor_name: "Érico Borgonove",
+  instructor_role: "Instrutor, Borgonove Tech",
+  code_prefix: "IEC",
+};
+
+describe("regras", () => {
+  test("o código tem prefixo, ano do curso e parte aleatória sem caracteres ambíguos", () => {
+    const codes = new Set(Array.from({ length: 200 }, () => createCode("IEC", "2027-01-08")));
+    assert.equal(codes.size, 200);
+    for (const code of codes) {
+      assert.match(code, CODE_PATTERN);
+      assert.match(code, /^IEC-2027-[2-9A-HJKMNP-Z]{6}$/);
+    }
+  });
+
+  test("aceita o código em minúsculas, com espaços ou travessão", () => {
+    assert.equal(normalizeCode(" iec-2027-7k4m9q "), "IEC-2027-7K4M9Q");
+    assert.equal(normalizeCode("IEC–2027–7K4M9Q"), "IEC-2027-7K4M9Q");
+    assert.equal(normalizeCode("IEC-2027"), null);
+    assert.equal(normalizeCode("../../etc/passwd"), null);
+  });
+
+  test("valida os dados do curso", () => {
+    assert.equal(normalizeCourse({ ...COURSE, code_prefix: "iec" }).code_prefix, "IEC");
+    for (const [field, value] of [["name", " "], ["event_date", "2027-02-30"], ["hours", 0], ["hours", 1.5], ["code_prefix", "I-C"], ["content", "a".repeat(601)]]) {
+      assert.throws(() => normalizeCourse({ ...COURSE, [field]: value }), (error) => error.field === field);
+    }
+    assert.equal(longDate("2027-01-08"), "8 de janeiro de 2027");
+    assert.equal(longDate("2027-03-01"), "1º de março de 2027");
+  });
+
+  test("o esquema cria só as tabelas dos certificados", () => {
+    const statements = schemaStatements();
+    assert.equal(statements.length, 2);
+    for (const statement of statements) assert.match(statement, /^CREATE TABLE IF NOT EXISTS cert_/);
+  });
+});
+
+describe("API", () => {
+  let app;
+  let clock;
+  let session;
+
+  beforeEach(async () => {
+    clock = Date.parse("2027-01-08T21:00:00Z");
+    const authRepository = createMemoryAuth({ username: "erico", passwordHash: HASH });
+    app = await buildCertificatesApp({
+      authRepository,
+      repository: createMemoryCertificates(),
+      logger: false,
+      now: () => clock,
+      lookupLimit: { limit: 10, windowMs: 60_000 },
+      admin: { loginFailureDelayMs: 0 },
+    });
+    const login = await app.inject({
+      method: "POST",
+      url: "/api/admin/login",
+      headers: { host: HOST, origin: `https://${HOST}` },
+      payload: { username: "erico", password: PASSWORD },
+    });
+    session = { cookie: login.headers["set-cookie"].split(";")[0], csrf: login.json().csrfToken };
+  });
+
+  function call(method, url, payload, headers = {}) {
+    return app.inject({
+      method,
+      url: `/api/admin/certificados/${url}`,
+      headers: { host: HOST, origin: `https://${HOST}`, cookie: session.cookie, "x-csrf-token": session.csrf, ...headers },
+      payload,
+    });
+  }
+
+  async function courseWith(names) {
+    const { course } = (await call("POST", "cursos", COURSE)).json();
+    const { participants } = (await call("POST", `cursos/${course.id}/alunos`, { names })).json();
+    return { course, participants };
+  }
+
+  async function issueFor(name) {
+    const { course, participants } = await courseWith([name]);
+    await call("PATCH", `alunos/${participants[0].id}`, { attended: true });
+    const issued = (await call("POST", `cursos/${course.id}/emitir`)).json();
+    return { course, person: issued.participants[0] };
+  }
+
+  test("o painel exige login e token", async () => {
+    assert.equal((await call("GET", "cursos", undefined, { cookie: "" })).statusCode, 401);
+    assert.equal((await call("POST", "cursos", COURSE, { "x-csrf-token": "x" })).statusCode, 403);
+    assert.equal((await call("POST", "cursos", COURSE, { origin: "https://outro.com" })).statusCode, 403);
+    assert.deepEqual((await call("GET", "cursos")).json(), { ok: true, courses: [] });
+  });
+
+  test("emite só para quem esteve presente e a consulta mostra só os dados do certificado", async () => {
+    const { course, participants } = await courseWith(["Ana  Souza", "Bruno Lima", "", "ana souza"]);
+    assert.deepEqual(participants.map((person) => person.name), ["Ana Souza", "Bruno Lima"]);
+    await call("PATCH", `alunos/${participants[0].id}`, { attended: true });
+    const issued = (await call("POST", `cursos/${course.id}/emitir`)).json().participants;
+    assert.match(issued[0].code, CODE_PATTERN);
+    assert.equal(issued[1].code, null);
+
+    const response = await app.inject(`/api/certificados/${issued[0].code.toLowerCase()}`);
+    assert.deepEqual(response.json(), {
+      ok: true,
+      status: "valid",
+      code: issued[0].code,
+      name: "Ana Souza",
+      course: COURSE.name,
+      date: "2027-01-08",
+      place: "Manaus (AM)",
+      hours: 8,
+      content: "",
+      instructor: "Érico Borgonove",
+      issuedAt: "2027-01-08",
+      url: `https://certificados.borgonove.com/c/${issued[0].code}`,
+      linkedinOrganizationId: "",
+    });
+    assert.equal(response.headers["cache-control"], "no-store");
+
+    const again = (await call("POST", `cursos/${course.id}/emitir`)).json().participants;
+    assert.equal(again[0].code, issued[0].code);
+  });
+
+  test("não emite antes da data do curso", async () => {
+    const { course, participants } = await courseWith(["Ana Souza"]);
+    await call("PATCH", `alunos/${participants[0].id}`, { attended: true });
+    clock = Date.parse("2027-01-07T21:00:00Z");
+    const response = await call("POST", `cursos/${course.id}/emitir`);
+    assert.equal(response.json().error, "CURSO_NAO_REALIZADO");
+  });
+
+  test("PDF: uma página, com ou sem assinatura", async () => {
+    const { course, person } = await issueFor("Ana Souza");
+    const pdf = await app.inject(`/api/certificados/${person.code}/pdf`);
+    assert.equal(pdf.headers["content-type"], "application/pdf");
+    assert.equal(pdf.rawPayload.subarray(0, 5).toString(), "%PDF-");
+    assert.match(pdf.rawPayload.toString("latin1"), /\/Count 1\b/);
+
+    assert.equal((await call("PUT", `cursos/${course.id}/assinatura`, { png: PNG })).json().course.has_signature, true);
+    assert.equal((await app.inject(`/api/certificados/${person.code}/pdf`)).statusCode, 200);
+    assert.equal((await call("PUT", `cursos/${course.id}/assinatura`, { png: "bm90IGEgcG5n" })).json().error, "ASSINATURA_INVALIDA");
+    const preview = await call("GET", `cursos/${course.id}/previa.pdf`);
+    assert.match(preview.headers["content-disposition"], /^inline/);
+  });
+
+  test("certificado emitido não some: só pode ser cancelado, e cancelado não mostra o nome", async () => {
+    const { person } = await issueFor("Ana Souza");
+    assert.equal((await call("DELETE", `alunos/${person.id}`)).statusCode, 409);
+    assert.equal((await call("PATCH", `alunos/${person.id}`, { attended: false })).statusCode, 409);
+    await call("POST", `alunos/${person.id}/revogar`);
+    assert.deepEqual((await app.inject(`/api/certificados/${person.code}`)).json(), { ok: true, status: "revoked", code: person.code });
+    assert.equal((await app.inject(`/api/certificados/${person.code}/pdf`)).statusCode, 410);
+    await call("POST", `alunos/${person.id}/revogar`, { revoked: false });
+    assert.equal((await app.inject(`/api/certificados/${person.code}`)).json().status, "valid");
+  });
+
+  test("consultas a códigos inexistentes são limitadas", async () => {
+    for (let i = 0; i < 10; i += 1) {
+      assert.equal((await app.inject("/api/certificados/IEC-2027-AAAAAA")).statusCode, 404);
+    }
+    assert.equal((await app.inject("/api/certificados/IEC-2027-AAAAAA")).statusCode, 429);
+  });
+});

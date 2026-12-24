@@ -1,0 +1,125 @@
+import fs from "node:fs";
+
+const SCHEMA = new URL("./schema.sql", import.meta.url);
+
+/** Splits the schema file into statements (it has no ";" inside strings). */
+export function schemaStatements() {
+  return fs
+    .readFileSync(SCHEMA, "utf8")
+    .split("\n")
+    .filter((line) => !line.trim().startsWith("--"))
+    .join("\n")
+    .split(";")
+    .map((statement) => statement.trim())
+    .filter(Boolean);
+}
+
+/** Creates the certificate tables that are missing. */
+export async function migrateCertificates(pool) {
+  for (const statement of schemaStatements()) await pool.query(statement);
+}
+
+export const COURSE_FIELDS = [
+  "name",
+  "completion_text",
+  "event_date",
+  "place",
+  "hours",
+  "content",
+  "instructor_name",
+  "instructor_role",
+  "code_prefix",
+];
+
+const COURSE_COLUMNS = `c.id, ${COURSE_FIELDS.map((field) => `c.${field}`).join(", ")}`;
+const PARTICIPANT_COLUMNS = "id, course_id, name, attended, code, issued_at, revoked_at";
+
+/**
+ * Every query of the certificates app. tests/memoryRepository.mjs
+ * implements the same interface.
+ */
+export function createCertificateRepository(pool) {
+  async function rows(sql, params = []) {
+    const [result] = await pool.execute(sql, params);
+    return result;
+  }
+
+  return {
+    async listCourses() {
+      return rows(
+        `SELECT ${COURSE_COLUMNS}, c.signature IS NOT NULL AS has_signature,
+          (SELECT COUNT(*) FROM cert_participants p WHERE p.course_id = c.id) AS participants,
+          (SELECT COUNT(*) FROM cert_participants p WHERE p.course_id = c.id AND p.code IS NOT NULL) AS issued
+        FROM cert_courses c ORDER BY c.event_date DESC, c.id DESC`,
+      );
+    },
+
+    async findCourse(id) {
+      const [course] = await rows(`SELECT ${COURSE_COLUMNS}, c.signature FROM cert_courses c WHERE c.id = ?`, [id]);
+      return course ?? null;
+    },
+
+    async insertCourse(course) {
+      const result = await rows(
+        `INSERT INTO cert_courses (${COURSE_FIELDS.join(", ")}) VALUES (${COURSE_FIELDS.map(() => "?").join(", ")})`,
+        COURSE_FIELDS.map((field) => course[field]),
+      );
+      return Number(result.insertId);
+    },
+
+    async updateCourse(id, course) {
+      await rows(`UPDATE cert_courses SET ${COURSE_FIELDS.map((field) => `${field} = ?`).join(", ")} WHERE id = ?`, [
+        ...COURSE_FIELDS.map((field) => course[field]),
+        id,
+      ]);
+    },
+
+    async setSignature(id, signature) {
+      await rows("UPDATE cert_courses SET signature = ? WHERE id = ?", [signature, id]);
+    },
+
+    async listParticipants(courseId) {
+      return rows(`SELECT ${PARTICIPANT_COLUMNS} FROM cert_participants WHERE course_id = ? ORDER BY name, id`, [
+        courseId,
+      ]);
+    },
+
+    async findParticipant(id) {
+      const [participant] = await rows(`SELECT ${PARTICIPANT_COLUMNS} FROM cert_participants WHERE id = ?`, [id]);
+      return participant ?? null;
+    },
+
+    async findParticipantByCode(code) {
+      const [participant] = await rows(`SELECT ${PARTICIPANT_COLUMNS} FROM cert_participants WHERE code = ?`, [code]);
+      return participant ?? null;
+    },
+
+    async insertParticipant(courseId, name) {
+      await rows("INSERT INTO cert_participants (course_id, name) VALUES (?, ?)", [courseId, name]);
+    },
+
+    async updateParticipant(id, { name, attended }) {
+      await rows("UPDATE cert_participants SET name = ?, attended = ? WHERE id = ?", [name, attended ? 1 : 0, id]);
+    },
+
+    /** Removes a participant without a certificate. */
+    async deleteParticipant(id) {
+      const result = await rows("DELETE FROM cert_participants WHERE id = ? AND code IS NULL", [id]);
+      return result.affectedRows > 0;
+    },
+
+    /** Never replaces a code: an issued certificate keeps it for good. */
+    async issue(id, { code, issuedAt }) {
+      const result = await rows("UPDATE cert_participants SET code = ?, issued_at = ? WHERE id = ? AND code IS NULL", [
+        code,
+        issuedAt,
+        id,
+      ]);
+      return result.affectedRows > 0;
+    },
+
+    async setRevoked(id, revokedAt) {
+      await rows("UPDATE cert_participants SET revoked_at = ? WHERE id = ?", [revokedAt, id]);
+    },
+  };
+}

@@ -1,0 +1,181 @@
+import fastifyCookie from "@fastify/cookie";
+import {
+  burnPasswordCheck,
+  createLoginThrottle,
+  createSessionStore,
+  safeEqual,
+  SESSION_COOKIE,
+  SESSION_COOKIE_PATH,
+  verifyPassword,
+} from "./auth.js";
+import { isAllowedOrigin } from "./security.js";
+
+export const MUTATING = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+const CSRF_HEADER = "x-csrf-token";
+
+function wait(ms) {
+  return ms > 0 ? new Promise((resolve) => setTimeout(resolve, ms)) : Promise.resolve();
+}
+
+export function fail(reply, status, error, field) {
+  return reply.code(status).send(field ? { ok: false, error, field } : { ok: false, error });
+}
+
+/**
+ * Login, logout and session of the admin. Returns `guard`, which every
+ * protected route calls first.
+ *
+ * Changes that alter data must come from this application itself
+ * (Origin/Referer) and, once logged in, carry the session's token in
+ * X-CSRF-Token.
+ */
+export async function registerAdminAuth(app, options) {
+  const {
+    repository,
+    production = false,
+    allowedOrigins = [],
+    now = Date.now,
+    loginLimit = { limit: 5, windowMs: 15 * 60 * 1000 },
+    // Slows down password guessing.
+    loginFailureDelayMs = 250,
+    session: sessionOptions = {},
+    logError,
+  } = options;
+
+  await app.register(fastifyCookie);
+
+  // A DELETE may carry "Content-Type: application/json" with no body. Fastify's own parser (with its prototype
+  // poisoning protection) still handles every non-empty body.
+  const parseJson = app.getDefaultJsonParser("error", "error");
+  app.removeContentTypeParser("application/json");
+  app.addContentTypeParser("application/json", { parseAs: "string" }, (request, body, done) =>
+    body === "" ? done(null, {}) : parseJson(request, body, done),
+  );
+
+  const sessions = createSessionStore({ repository, now, ...sessionOptions });
+  const ipThrottle = createLoginThrottle({ ...loginLimit, now });
+  const userThrottle = createLoginThrottle({ ...loginLimit, now });
+
+  const cookieOptions = {
+    path: SESSION_COOKIE_PATH,
+    httpOnly: true,
+    secure: production,
+    sameSite: "lax",
+  };
+
+  app.addHook("onRequest", async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+  });
+
+  function originOk(request) {
+    return isAllowedOrigin(request.headers, { allowedOrigins });
+  }
+
+  function csrfOk(request, session) {
+    return safeEqual(request.headers[CSRF_HEADER], session.csrfToken);
+  }
+
+  app.all("/api/admin/login", async (request, reply) => {
+    if (request.method !== "POST") return fail(reply, 405, "METHOD_NOT_ALLOWED");
+    if (!originOk(request)) return fail(reply, 403, "ORIGEM_INVALIDA");
+
+    const body = request.body && typeof request.body === "object" ? request.body : {};
+    const username = typeof body.username === "string" ? body.username.trim() : "";
+    const password = typeof body.password === "string" ? body.password : "";
+    if (!username || !password) return fail(reply, 400, "CREDENCIAIS_OBRIGATORIAS");
+
+    const ipKey = request.ip || "unknown";
+    const userKey = username.toLowerCase();
+    if (ipThrottle.isBlocked(ipKey) || userThrottle.isBlocked(userKey)) {
+      return fail(reply, 429, "MUITAS_TENTATIVAS");
+    }
+
+    try {
+      const tooLong = username.length > 80 || Buffer.byteLength(password) > 1024;
+      const user = tooLong ? null : await repository.findUserByUsername(username);
+      const valid =
+        user && Number(user.is_active) === 1
+          ? await verifyPassword(password, user.password_hash)
+          : await burnPasswordCheck(password);
+
+      if (!valid) {
+        ipThrottle.fail(ipKey);
+        userThrottle.fail(userKey);
+        await wait(loginFailureDelayMs);
+        // Same answer for unknown user, wrong password and inactive user.
+        return fail(reply, 401, "LOGIN_INVALIDO");
+      }
+
+      userThrottle.clear(userKey);
+      // A new id on every login (no session fixation).
+      await sessions.destroy(request.cookies[SESSION_COOKIE]);
+      const { token, csrfToken } = await sessions.create(Number(user.id));
+      reply.setCookie(SESSION_COOKIE, token, { ...cookieOptions, maxAge: Math.floor(sessions.absoluteMs / 1000) });
+
+      return reply.send({
+        ok: true,
+        authenticated: true,
+        user: { id: Number(user.id), username: user.username, displayName: user.display_name },
+        csrfToken,
+      });
+    } catch (error) {
+      logError(request, error, "Falha no login do admin");
+      return fail(reply, 500, "ADMIN_LOGIN_ERRO");
+    }
+  });
+
+  app.all("/api/admin/logout", async (request, reply) => {
+    if (request.method !== "POST") return fail(reply, 405, "METHOD_NOT_ALLOWED");
+    if (!originOk(request)) return fail(reply, 403, "ORIGEM_INVALIDA");
+
+    try {
+      const token = request.cookies[SESSION_COOKIE];
+      const session = await sessions.read(token);
+      if (session && !csrfOk(request, session)) return fail(reply, 403, "CSRF_INVALIDO");
+      await sessions.destroy(token);
+    } catch (error) {
+      logError(request, error, "Falha no logout do admin");
+    }
+    reply.clearCookie(SESSION_COOKIE, cookieOptions);
+    return reply.send({ ok: true, authenticated: false });
+  });
+
+  app.all("/api/admin/session", async (request, reply) => {
+    if (request.method !== "GET") return fail(reply, 405, "METHOD_NOT_ALLOWED");
+    try {
+      const token = request.cookies[SESSION_COOKIE];
+      const session = await sessions.read(token);
+      if (!session) {
+        if (token) reply.clearCookie(SESSION_COOKIE, cookieOptions);
+        return reply.send({ ok: true, authenticated: false, user: null });
+      }
+      return reply.send({ ok: true, authenticated: true, user: session.user, csrfToken: session.csrfToken });
+    } catch (error) {
+      logError(request, error, "Falha ao ler a sessão do admin");
+      return fail(reply, 500, "ADMIN_SESSAO_ERRO");
+    }
+  });
+
+  // Every protected route: session first, then, for changes, the origin
+  // and the CSRF token. Returns the session, or null once it has answered.
+  async function guard(request, reply) {
+    const session = await sessions.read(request.cookies[SESSION_COOKIE]);
+    if (!session) {
+      fail(reply, 401, "ADMIN_NAO_AUTENTICADO");
+      return null;
+    }
+    if (MUTATING.has(request.method)) {
+      if (!originOk(request)) {
+        fail(reply, 403, "ORIGEM_INVALIDA");
+        return null;
+      }
+      if (!csrfOk(request, session)) {
+        fail(reply, 403, "CSRF_INVALIDO");
+        return null;
+      }
+    }
+    return session;
+  }
+
+  return { guard };
+}

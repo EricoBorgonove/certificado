@@ -1,0 +1,46 @@
+import { useCallback } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
+import { useAdminAuth } from "./useAdminAuth";
+
+const ERRORS = {
+  CAMPO_OBRIGATORIO: "Preencha os campos obrigatórios.",
+  TEXTO_LONGO: "Um dos textos passou do limite de tamanho.",
+  DATA_INVALIDA: "Informe uma data válida.",
+  CARGA_INVALIDA: "A carga horária precisa ser um número inteiro de horas.",
+  PREFIXO_INVALIDO: "O prefixo do código aceita de 2 a 8 letras ou números.",
+  ASSINATURA_INVALIDA: "Não consegui usar esta imagem. Tente outra foto.",
+  LISTA_LONGA: "Cole no máximo 300 nomes por vez.",
+  CURSO_NAO_REALIZADO: "Os certificados só podem ser emitidos a partir da data do curso.",
+  JA_EMITIDO: "Este aluno já tem certificado. Cancele o certificado em vez de remover o aluno.",
+  CSRF_INVALIDO: "Sua sessão mudou. Recarregue a página e tente de novo.",
+};
+
+/** Calls the admin API. Resolves to { ok, data, message } and never throws. */
+export function useCertificatesApi() {
+  const { csrfToken } = useAdminAuth();
+  const navigate = useNavigate();
+  const location = useLocation();
+
+  return useCallback(
+    async (path, { method = "GET", body } = {}) => {
+      const headers = { Accept: "application/json" };
+      if (method !== "GET") headers["X-CSRF-Token"] = csrfToken;
+      if (body !== undefined) headers["Content-Type"] = "application/json";
+      try {
+        const response = await fetch(`/api/admin/certificados/${path}`, {
+          method,
+          credentials: "same-origin",
+          headers,
+          body: body === undefined ? undefined : JSON.stringify(body),
+        });
+        const data = await response.json();
+        if (response.status === 401) navigate("/admin/login", { replace: true, state: { from: location } });
+        const ok = response.ok && data.ok === true;
+        return { ok, data, message: ok ? "" : (ERRORS[data.error] ?? "Não foi possível concluir. Tente de novo.") };
+      } catch {
+        return { ok: false, data: {}, message: "O servidor não respondeu. Tente de novo." };
+      }
+    },
+    [csrfToken, navigate, location],
+  );
+}

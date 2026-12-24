@@ -1,0 +1,27 @@
+import { PageTemplate, Panel } from "@borgonove/ui";
+import { Navigate, useLocation } from "react-router-dom";
+import { useTranslation } from "react-i18next";
+import { useAdminAuth } from "./useAdminAuth";
+
+export default function RequireAdmin({ children }) {
+  const { i18n } = useTranslation();
+  const { isAuthenticated, isLoading } = useAdminAuth();
+  const location = useLocation();
+  const isEn = i18n.resolvedLanguage?.startsWith("en");
+
+  if (isLoading) {
+    return (
+      <PageTemplate className="flex items-center justify-center">
+        <Panel as="div" layout="plain" className="text-sm text-slate-300">
+          {isEn ? "Loading protected access..." : "Carregando acesso protegido..."}
+        </Panel>
+      </PageTemplate>
+    );
+  }
+
+  if (!isAuthenticated) {
+    return <Navigate to="/admin/login" replace state={{ from: location }} />;
+  }
+
+  return children;
+}
