@@ -74,6 +74,22 @@ const TEXT_LIMITS = {
 };
 const OPTIONAL = new Set(["content"]);
 
+const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
+const MAX_DAYS = 100;
+
+/** The class days in order, each with its own times: [{ date, start, end }]. */
+function normalizeDays(input) {
+  const days = (Array.isArray(input) ? input : []).map((day) => ({
+    date: String(day?.date ?? ""),
+    start: String(day?.start ?? ""),
+    end: String(day?.end ?? ""),
+  }));
+  if (days.length === 0 || days.length > MAX_DAYS || !days.every(({ date }) => isValidDate(date))) throw new CertificateError("DATA_INVALIDA", 400, "days");
+  if (new Set(days.map(({ date }) => date)).size < days.length) throw new CertificateError("DIA_REPETIDO", 400, "days");
+  if (!days.every(({ start, end }) => TIME_PATTERN.test(start) && TIME_PATTERN.test(end) && start < end)) throw new CertificateError("HORARIO_INVALIDO", 400, "days");
+  return days.sort((a, b) => a.date.localeCompare(b.date));
+}
+
 export function normalizeCourse(input) {
   const course = {};
   for (const [field, limit] of Object.entries(TEXT_LIMITS)) {
@@ -81,8 +97,8 @@ export function normalizeCourse(input) {
     if (!course[field] && !OPTIONAL.has(field)) throw new CertificateError("CAMPO_OBRIGATORIO", 400, field);
     if (course[field].length > limit) throw new CertificateError("TEXTO_LONGO", 400, field);
   }
-  course.event_date = String(input?.event_date ?? "");
-  if (!isValidDate(course.event_date)) throw new CertificateError("DATA_INVALIDA", 400, "event_date");
+  course.days = normalizeDays(input?.days);
+  course.event_date = course.days[0].date;
   course.hours = Number(input?.hours);
   if (!Number.isInteger(course.hours) || course.hours < 1 || course.hours > 1000) {
     throw new CertificateError("CARGA_INVALIDA", 400, "hours");
@@ -94,13 +110,14 @@ export function normalizeCourse(input) {
 
 const SIGNUP_LIMITS = { schedule: 160, address: 200, price: 120, signup_note: 300 };
 
-/** The texts of the sign-up page. To open it, only the note may be empty. */
-export function normalizeSignup(input) {
+/** The texts of the sign-up page. To open it, the place and the price are required, and the times when the days have none. */
+export function normalizeSignup(input, { hasTimes = false } = {}) {
+  const optional = new Set(["signup_note", ...(hasTimes ? ["schedule"] : [])]);
   const signup = { signup_open: input?.signup_open === true ? 1 : 0 };
   for (const [field, limit] of Object.entries(SIGNUP_LIMITS)) {
     signup[field] = cleanText(input?.[field]);
     if (signup[field].length > limit) throw new CertificateError("TEXTO_LONGO", 400, field);
-    if (signup.signup_open && !signup[field] && field !== "signup_note") throw new CertificateError("CAMPO_OBRIGATORIO", 400, field);
+    if (signup.signup_open && !signup[field] && !optional.has(field)) throw new CertificateError("CAMPO_OBRIGATORIO", 400, field);
   }
   return signup;
 }
@@ -165,4 +182,13 @@ const MONTHS = [
 export function longDate(isoDate) {
   const [year, month, day] = isoDate.split("-").map(Number);
   return `${day === 1 ? "1º" : day} de ${MONTHS[month - 1]} de ${year}`;
+}
+
+/** "8 a 10 de janeiro de 2027"; a single day as in longDate. */
+export function longPeriod(first, last) {
+  if (!last || first === last) return longDate(first);
+  const [start, end] = [longDate(first), longDate(last)];
+  if (first.slice(0, 7) === last.slice(0, 7)) return `${start.split(" ")[0]} a ${end}`;
+  if (first.slice(0, 4) === last.slice(0, 4)) return `${start.replace(/ de \d{4}$/, "")} a ${end}`;
+  return `${start} a ${end}`;
 }

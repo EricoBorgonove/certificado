@@ -11,11 +11,12 @@ import { isAllowedOrigin, securityHeaders } from "./security.js";
 import { renderCertificate } from "./pdf.js";
 import { createStudentSessions, registerStudentPassword } from "./studentAuth.js";
 import { MATERIAL_MAX_BYTES } from "../shared/materials.js";
+import { formatHours } from "../shared/schedule.js";
 import { isProfileComplete, PROFILE_FIELDS } from "../shared/profile.js";
 import { buildApprovalEmail, buildCertificateEmail, escapeHtml } from "./email.js";
 import { normalizeFile, normalizeLink, sendMaterial } from "./materials.js";
 import { normalizeProfile } from "./profile.js";
-import { CertificateError, createCode, isValidDate, longDate, normalizeCode, normalizeCourse, normalizeEmail, normalizeName, normalizeSignup, normalizeStatus, parseId, parseSignature, parseStudentLine } from "./rules.js";
+import { CertificateError, createCode, isValidDate, longPeriod, normalizeCode, normalizeCourse, normalizeEmail, normalizeName, normalizeSignup, normalizeStatus, parseId, parseSignature, parseStudentLine } from "./rules.js";
 
 const MAX_NAMES = 300;
 // Who is in the roll call and can open the materials.
@@ -37,10 +38,17 @@ function classesFrom(attendance) {
   return [...days].map(([date, present]) => ({ date, present }));
 }
 
+/** "das 8h às 17h" when every day has the same times; otherwise "". */
+function commonHours(days) {
+  const hours = new Set(days.map((day) => formatHours(day)));
+  return hours.size === 1 ? [...hours][0] : "";
+}
+
 /** index.html with the course in the title and in the description. */
-function signupHtml(html, course) {
+function signupHtml(html, course, days) {
   const title = escapeHtml(`${course.name} | Borgonove Tech`);
-  const description = escapeHtml(`Inscrições abertas, vagas limitadas. ${longDate(course.event_date)}, ${course.schedule}. ${course.address}. ${course.price}.`);
+  const when = [longPeriod(course.event_date, course.end_date), course.schedule || commonHours(days)].filter(Boolean).join(", ");
+  const description = escapeHtml(`Inscrições abertas, vagas limitadas. ${when}. ${course.address}. ${course.price}.`);
   return html
     .replace(/<title>[^<]*/, () => `<title>${title}`)
     .replace(/(<meta property="og:title" content=")[^"]*/, (match, start) => start + title)
@@ -131,6 +139,7 @@ export async function buildCertificatesApp({
       name: participant.name,
       course: course.name,
       date: course.event_date,
+      endDate: course.end_date,
       place: course.place,
       hours: course.hours,
       content: course.content,
@@ -171,6 +180,8 @@ export async function buildCertificatesApp({
         id: course.id,
         name: course.name,
         date: course.event_date,
+        endDate: course.end_date,
+        days: await repository.listCourseDays(course.id),
         hours: course.hours,
         schedule: course.schedule,
         address: course.address,
@@ -212,13 +223,15 @@ export async function buildCertificatesApp({
     scope.get("/api/aluno", async (request) => {
       const current = await students.read(request);
       if (!current) return { ok: true, authenticated: false };
-      /** Own attendance and materials: only for who is, or was, in the class. */
+      /** The class days and, only for who is, or was, in the class, the own attendance and the materials. */
       async function classroomOf(item) {
-        if (!IN_CLASS.has(item.status)) return { classes: [], materials: [] };
+        const days = await repository.listCourseDays(item.course_id);
+        if (!IN_CLASS.has(item.status)) return { days, materials: [] };
         const classes = classesFrom(await repository.listAttendance(item.course_id));
         const materials = await repository.listMaterials(item.course_id);
         return {
-          classes: classes.map(({ date, present }) => ({ date, present: present.includes(item.id) })),
+          // present is null while the day has no roll call.
+          days: days.map((day) => ({ ...day, present: classes.find(({ date }) => date === day.date)?.present.includes(item.id) ?? null })),
           materials: materials.map(({ id, title, url, file_name: fileName, file_size: fileSize }) => ({ id, title, url, fileName, fileSize })),
         };
       }
@@ -228,6 +241,7 @@ export async function buildCertificatesApp({
         status: item.status,
         course: item.course,
         date: item.event_date,
+        endDate: item.end_date,
         place: item.place,
         hours: item.hours,
         revoked: Boolean(item.revoked_at),
@@ -360,6 +374,7 @@ export async function buildCertificatesApp({
           ok: true,
           course: { ...course, has_signature: Boolean(signature) },
           participants: await repository.listParticipants(id),
+          days: await repository.listCourseDays(id),
           classes: classesFrom(await repository.listAttendance(id)),
           materials: await repository.listMaterials(id),
           publicUrl,
@@ -389,13 +404,18 @@ export async function buildCertificatesApp({
 
       routes.put("/cursos/:id", async (request) => {
         const course = await courseOf(request);
-        await repository.updateCourse(course.id, normalizeCourse(request.body));
+        const input = normalizeCourse(request.body);
+        // A roll call never loses its day: it has to be deleted first.
+        const dates = new Set(input.days.map((day) => day.date));
+        if (classesFrom(await repository.listAttendance(course.id)).some(({ date }) => !dates.has(date))) throw new CertificateError("DIA_COM_CHAMADA", 409, "days");
+        await repository.updateCourse(course.id, input);
         return details(course.id);
       });
 
       routes.put("/cursos/:id/inscricao", async (request) => {
         const course = await courseOf(request);
-        await repository.updateSignup(course.id, normalizeSignup(request.body));
+        const hasTimes = (await repository.listCourseDays(course.id)).every((day) => day.start && day.end);
+        await repository.updateSignup(course.id, normalizeSignup(request.body, { hasTimes }));
         return details(course.id);
       });
 
@@ -463,6 +483,7 @@ export async function buildCertificatesApp({
         const course = await courseOf(request);
         const date = String(request.body?.date ?? "");
         if (!isValidDate(date) || date > dbNow().slice(0, 10)) throw new CertificateError("DATA_CHAMADA_INVALIDA", 400, "date");
+        if (!(await repository.listCourseDays(course.id)).some((day) => day.date === date)) throw new CertificateError("DIA_FORA_DO_CURSO", 400, "date");
         const present = new Set(Array.isArray(request.body?.present) ? request.body.present : []);
         const entries = (await repository.listParticipants(course.id))
           .filter((person) => IN_CLASS.has(person.status))
@@ -479,11 +500,12 @@ export async function buildCertificatesApp({
         return details(course.id);
       });
 
-      /** Finishes the enrollment of who was present on every class day. */
+      /** Finishes the enrollment of who was present on every class day, once all of them have a roll call. */
       routes.post("/cursos/:id/finalizar", async (request) => {
         const course = await courseOf(request);
         const classes = classesFrom(await repository.listAttendance(course.id));
-        if (classes.length === 0) throw new CertificateError("SEM_CHAMADA", 409);
+        const days = await repository.listCourseDays(course.id);
+        if (!days.every((day) => classes.some(({ date }) => date === day.date))) throw new CertificateError("CHAMADA_INCOMPLETA", 409);
         for (const person of await repository.listParticipants(course.id)) {
           const always = classes.every((day) => day.present.includes(person.id));
           if (person.status === "enrolled" && always) await repository.setStatus(person.id, "finished");
@@ -638,7 +660,7 @@ export async function buildCertificatesApp({
       /** Issues for everyone who finished and has no certificate yet. */
       routes.post("/cursos/:id/emitir", async (request) => {
         const course = await courseOf(request);
-        if (course.event_date > dbNow().slice(0, 10)) throw new CertificateError("CURSO_NAO_REALIZADO", 409);
+        if (course.end_date > dbNow().slice(0, 10)) throw new CertificateError("CURSO_NAO_REALIZADO", 409);
         const participants = await repository.listParticipants(course.id);
         for (const participant of participants) {
           if (participant.status !== "finished" || participant.code) continue;
@@ -694,7 +716,8 @@ export async function buildCertificatesApp({
     });
     reply.header("Cache-Control", "no-cache");
     if (!course) return sendPage(reply.header("X-Robots-Tag", "noindex"));
-    return reply.type("text/html; charset=utf-8").send(signupHtml(indexHtml, course));
+    const days = await repository.listCourseDays(course.id);
+    return reply.type("text/html; charset=utf-8").send(signupHtml(indexHtml, course, days));
   });
 
   app.setNotFoundHandler(async (request, reply) => {

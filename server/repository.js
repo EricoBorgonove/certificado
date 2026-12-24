@@ -72,6 +72,24 @@ export async function migrateCertificates(pool) {
   await addColumns(pool, "cert_courses", COURSE_SIGNUP_COLUMNS);
   await addColumns(pool, "cert_password_tokens", TOKEN_COLUMNS);
 
+  await migrateParticipants(pool);
+  await fillCourseDays(pool);
+}
+
+/** Courses older than cert_course_days: the course date and the days that have a roll call. */
+async function fillCourseDays(pool) {
+  await pool.query(
+    `INSERT INTO cert_course_days (course_id, class_date)
+    SELECT known.course_id, known.class_date FROM (
+      SELECT id AS course_id, event_date AS class_date FROM cert_courses
+      UNION
+      SELECT p.course_id, a.class_date FROM cert_attendance a JOIN cert_participants p ON p.id = a.participant_id
+    ) known
+    WHERE NOT EXISTS (SELECT 1 FROM cert_course_days d WHERE d.course_id = known.course_id)`,
+  );
+}
+
+async function migrateParticipants(pool) {
   const [columns] = await pool.query("SHOW COLUMNS FROM cert_participants");
   const names = new Set(columns.map((column) => column.Field));
   if (!names.has("name")) return;
@@ -139,7 +157,8 @@ export const COURSE_FIELDS = [
 ];
 
 const SIGNUP_FIELDS = Object.keys(COURSE_SIGNUP_COLUMNS);
-const COURSE_COLUMNS = `c.id, ${[...COURSE_FIELDS, ...SIGNUP_FIELDS].map((field) => `c.${field}`).join(", ")}`;
+const END_DATE = "COALESCE((SELECT MAX(d.class_date) FROM cert_course_days d WHERE d.course_id = c.id), c.event_date) AS end_date";
+const COURSE_COLUMNS = `c.id, ${END_DATE}, ${[...COURSE_FIELDS, ...SIGNUP_FIELDS].map((field) => `c.${field}`).join(", ")}`;
 // Size of each stored part of a file.
 const CHUNK_BYTES = 512 * 1024;
 const MATERIAL = "SELECT id, course_id, title, url, file_name, file_size, created_at FROM cert_materials";
@@ -158,6 +177,28 @@ export function createCertificateRepository(pool) {
   async function rows(sql, params = []) {
     const [result] = await pool.execute(sql, params);
     return result;
+  }
+
+  async function transaction(work) {
+    const connection = await pool.getConnection();
+    try {
+      await connection.beginTransaction();
+      const result = await work(connection);
+      await connection.commit();
+      return result;
+    } catch (error) {
+      await connection.rollback();
+      throw error;
+    } finally {
+      connection.release();
+    }
+  }
+
+  async function saveDays(connection, courseId, days) {
+    await connection.execute("DELETE FROM cert_course_days WHERE course_id = ?", [courseId]);
+    for (const { date, start, end } of days) {
+      await connection.execute("INSERT INTO cert_course_days (course_id, class_date, start_time, end_time) VALUES (?, ?, ?, ?)", [courseId, date, start, end]);
+    }
   }
 
   return {
@@ -188,19 +229,30 @@ export function createCertificateRepository(pool) {
       ]);
     },
 
-    async insertCourse(course) {
-      const result = await rows(
-        `INSERT INTO cert_courses (${COURSE_FIELDS.join(", ")}) VALUES (${COURSE_FIELDS.map(() => "?").join(", ")})`,
-        COURSE_FIELDS.map((field) => course[field]),
-      );
-      return Number(result.insertId);
+    /** Every class day, in order: [{ date, start, end }]. */
+    async listCourseDays(courseId) {
+      return rows("SELECT class_date AS date, start_time AS start, end_time AS end FROM cert_course_days WHERE course_id = ? ORDER BY class_date", [courseId]);
     },
 
-    async updateCourse(id, course) {
-      await rows(`UPDATE cert_courses SET ${COURSE_FIELDS.map((field) => `${field} = ?`).join(", ")} WHERE id = ?`, [
-        ...COURSE_FIELDS.map((field) => course[field]),
-        id,
-      ]);
+    async insertCourse({ days, ...course }) {
+      return transaction(async (connection) => {
+        const [{ insertId }] = await connection.execute(
+          `INSERT INTO cert_courses (${COURSE_FIELDS.join(", ")}) VALUES (${COURSE_FIELDS.map(() => "?").join(", ")})`,
+          COURSE_FIELDS.map((field) => course[field]),
+        );
+        await saveDays(connection, insertId, days);
+        return Number(insertId);
+      });
+    },
+
+    async updateCourse(id, { days, ...course }) {
+      await transaction(async (connection) => {
+        await connection.execute(`UPDATE cert_courses SET ${COURSE_FIELDS.map((field) => `${field} = ?`).join(", ")} WHERE id = ?`, [
+          ...COURSE_FIELDS.map((field) => course[field]),
+          id,
+        ]);
+        await saveDays(connection, id, days);
+      });
     },
 
     async setSignature(id, signature) {
@@ -288,9 +340,7 @@ export function createCertificateRepository(pool) {
 
     /** All the parts or nothing: a file is never left incomplete. */
     async insertFile(courseId, { title, fileName, content }) {
-      const connection = await pool.getConnection();
-      try {
-        await connection.beginTransaction();
+      await transaction(async (connection) => {
         const [{ insertId }] = await connection.execute(
           "INSERT INTO cert_materials (course_id, title, file_name, file_size) VALUES (?, ?, ?, ?)",
           [courseId, title, fileName, content.length],
@@ -302,13 +352,7 @@ export function createCertificateRepository(pool) {
             content.subarray(position * CHUNK_BYTES, (position + 1) * CHUNK_BYTES),
           ]);
         }
-        await connection.commit();
-      } catch (error) {
-        await connection.rollback();
-        throw error;
-      } finally {
-        connection.release();
-      }
+      });
     },
 
     /** The file, one part in memory at a time. */
@@ -411,7 +455,7 @@ export function createCertificateRepository(pool) {
 
     async listStudentCourses(studentId) {
       return rows(
-        `SELECT p.id, p.course_id, p.status, p.code, p.issued_at, p.revoked_at, c.name AS course, c.event_date, c.place, c.hours
+        `SELECT p.id, p.course_id, p.status, p.code, p.issued_at, p.revoked_at, c.name AS course, c.event_date, ${END_DATE}, c.place, c.hours
         FROM cert_participants p JOIN cert_courses c ON c.id = p.course_id
         WHERE p.student_id = ? ORDER BY c.event_date DESC, p.id DESC`,
         [studentId],

@@ -8,6 +8,7 @@ export function createMemoryCertificates() {
   const passwordTokens = new Map();
   const studentSessions = new Map();
   let nextId = 1;
+  const listed = (course) => course && { ...course, end_date: course.days.at(-1).date };
   const copy = (value) => (value ? { ...value } : null);
   const participant = (id) => participants.find((item) => item.id === id);
   const student = (id) => students.find((item) => item.id === id);
@@ -19,7 +20,7 @@ export function createMemoryCertificates() {
       return courses.map(({ signature, ...course }) => {
         const own = participants.filter((item) => item.course_id === course.id);
         return {
-          ...course,
+          ...listed(course),
           has_signature: signature ? 1 : 0,
           participants: own.filter((item) => item.status !== "canceled").length,
           issued: own.filter((item) => item.code).length,
@@ -27,11 +28,14 @@ export function createMemoryCertificates() {
       });
     },
     async findCourse(id) {
-      return copy(courses.find((course) => course.id === id));
+      return listed(courses.find((course) => course.id === id)) ?? null;
     },
     async insertCourse(course) {
       courses.push({ id: nextId, signature: null, signup_open: 0, schedule: "", address: "", price: "", signup_note: "", ...course });
       return nextId++;
+    },
+    async listCourseDays(id) {
+      return courses.find((course) => course.id === id).days.map(copy);
     },
     async findSignupCourse(id) {
       return this.findCourse(id);
@@ -168,7 +172,7 @@ export function createMemoryCertificates() {
         .filter((item) => item.student_id === studentId)
         .map((item) => {
           const course = courses.find(({ id }) => id === item.course_id);
-          return { ...item, course: course.name, event_date: course.event_date, place: course.place, hours: course.hours };
+          return { ...item, course: course.name, event_date: course.event_date, end_date: listed(course).end_date, place: course.place, hours: course.hours };
         });
     },
     async savePasswordToken({ tokenHash, studentId, courseId = null, newEmail = null, expiresAtMs }) {

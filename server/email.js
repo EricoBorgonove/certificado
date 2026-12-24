@@ -1,4 +1,4 @@
-import { longDate } from "./rules.js";
+import { longPeriod } from "./rules.js";
 
 export const escapeHtml = (text) =>
   String(text).replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
@@ -84,7 +84,7 @@ export function buildApprovalEmail({ name, email, url, from, replyTo }) {
 /** The message that delivers a certificate: the link, and the PDF attached. */
 export function buildCertificateEmail({ course, name, email, code, url, pdf, from, replyTo }) {
   const firstName = name.split(" ")[0];
-  const intro = `Seu certificado de ${course.name}, realizado em ${longDate(course.event_date)}, está pronto.`;
+  const intro = `Seu certificado de ${course.name}, realizado em ${longPeriod(course.event_date, course.end_date)}, está pronto.`;
   const help = "Na página do certificado você baixa o PDF e adiciona ao LinkedIn. O PDF também está anexado.";
   return {
     from: { name: "Borgonove Tech", address: from },

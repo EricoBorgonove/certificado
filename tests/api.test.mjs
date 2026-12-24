@@ -3,7 +3,7 @@ import { beforeEach, describe, test } from "node:test";
 import bcrypt from "bcryptjs";
 import { buildCertificatesApp } from "../server/app.js";
 import { isValidCpf, normalizeProfile } from "../server/profile.js";
-import { CODE_PATTERN, createCode, longDate, normalizeCode, normalizeCourse, parseStudentLine } from "../server/rules.js";
+import { CODE_PATTERN, createCode, longDate, longPeriod, normalizeCode, normalizeCourse, parseStudentLine } from "../server/rules.js";
 import { schemaStatements } from "../server/repository.js";
 import { createMemoryAuth, createMemoryCertificates } from "./memoryRepository.mjs";
 
@@ -14,7 +14,7 @@ const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgA
 const COURSE = {
   name: "Imersão em Escrita Científica com IA",
   completion_text: "pela conclusão da",
-  event_date: "2027-01-08",
+  days: [{ date: "2027-01-08", start: "08:00", end: "17:00" }],
   place: "Manaus (AM)",
   hours: 8,
   content: "",
@@ -42,11 +42,15 @@ describe("regras", () => {
 
   test("valida os dados do curso", () => {
     assert.equal(normalizeCourse({ ...COURSE, code_prefix: "iec" }).code_prefix, "IEC");
-    for (const [field, value] of [["name", " "], ["event_date", "2027-02-30"], ["hours", 0], ["hours", 1.5], ["code_prefix", "I-C"], ["content", "a".repeat(601)]]) {
+    for (const [field, value] of [["name", " "], ["days", []], ["days", [{ date: "2027-02-30", start: "08:00", end: "17:00" }]], ["days", [{ date: "2027-01-08", start: "17:00", end: "08:00" }]], ["days", [COURSE.days[0], COURSE.days[0]]], ["hours", 0], ["hours", 1.5], ["code_prefix", "I-C"], ["content", "a".repeat(601)]]) {
       assert.throws(() => normalizeCourse({ ...COURSE, [field]: value }), (error) => error.field === field);
     }
     assert.equal(longDate("2027-01-08"), "8 de janeiro de 2027");
     assert.equal(longDate("2027-03-01"), "1º de março de 2027");
+    assert.equal(longPeriod("2027-01-08", "2027-01-08"), "8 de janeiro de 2027");
+    assert.equal(longPeriod("2027-01-08", "2027-01-10"), "8 a 10 de janeiro de 2027");
+    assert.equal(longPeriod("2027-01-30", "2027-02-01"), "30 de janeiro a 1º de fevereiro de 2027");
+    assert.equal(longPeriod("2026-12-30", "2027-01-02"), "30 de dezembro de 2026 a 2 de janeiro de 2027");
   });
 
   test("lê nome e e-mail em uma linha", () => {
@@ -73,7 +77,7 @@ describe("regras", () => {
 
   test("o esquema cria só as tabelas dos certificados", () => {
     const statements = schemaStatements();
-    assert.equal(statements.length, 8);
+    assert.equal(statements.length, 9);
     for (const statement of statements) assert.match(statement, /^CREATE TABLE IF NOT EXISTS cert_/);
   });
 });
@@ -131,8 +135,10 @@ describe("API", () => {
     return call("POST", `cursos/${courseId}/arquivos?${query}`, Buffer.from(content), { "content-type": "application/octet-stream", ...headers });
   }
 
-  async function courseWith(names) {
-    const { course } = (await call("POST", "cursos", COURSE)).json();
+  const TWO_DAYS = [{ date: "2027-01-07", start: "18:00", end: "22:00" }, ...COURSE.days];
+
+  async function courseWith(names, data = {}) {
+    const { course } = (await call("POST", "cursos", { ...COURSE, ...data })).json();
     const { participants } = (await call("POST", `cursos/${course.id}/alunos`, { names })).json();
     return { course, participants };
   }
@@ -167,6 +173,7 @@ describe("API", () => {
       name: "Ana Souza",
       course: COURSE.name,
       date: "2027-01-08",
+      endDate: "2027-01-08",
       place: "Manaus (AM)",
       hours: 8,
       content: "",
@@ -477,7 +484,10 @@ describe("API", () => {
     assert.equal((await configure({})).json().course.signup_open, 1);
     const shown = (await page()).course;
     assert.deepEqual([shown.name, shown.schedule, shown.address, shown.price], [COURSE.name, SIGNUP.schedule, SIGNUP.address, SIGNUP.price]);
+    assert.deepEqual([shown.date, shown.endDate, shown.days], ["2027-01-08", "2027-01-08", COURSE.days]);
     assert.ok(!JSON.stringify(shown).includes("Ana"));
+    // The days already tell the times: the text about them is optional.
+    assert.equal((await configure({ schedule: "" })).json().course.signup_open, 1);
 
     // Editing the course keeps the sign-up as it is.
     await call("PUT", `cursos/${course.id}`, COURSE);
@@ -523,22 +533,42 @@ describe("API", () => {
   });
 
   test("chamada: só matriculados, um registro por dia, e finaliza quem foi a todas as aulas", async () => {
-    const { course, participants } = await courseWith(["Ana Souza", "Bruno Lima", "Carla Dias", "Davi Reis"]);
+    const { course, participants } = await courseWith(["Ana Souza", "Bruno Lima", "Carla Dias", "Davi Reis"], { days: [...TWO_DAYS].reverse() });
     const [ana, bruno, carla, davi] = participants.map((person) => person.id);
     await call("PATCH", `matriculas/${carla}`, { status: "pending" });
     await call("PATCH", `matriculas/${davi}`, { status: "canceled" });
     assert.equal((await call("PATCH", `matriculas/${davi}`, { status: "outra" })).json().error, "SITUACAO_INVALIDA");
-    assert.equal((await call("POST", `cursos/${course.id}/finalizar`)).json().error, "SEM_CHAMADA");
+    assert.equal((await call("POST", `cursos/${course.id}/finalizar`)).json().error, "CHAMADA_INCOMPLETA");
 
     const roll = (date, present) => call("PUT", `cursos/${course.id}/chamada`, { date, present });
     assert.equal((await roll("2027-01-09", [ana])).json().error, "DATA_CHAMADA_INVALIDA");
+    assert.equal((await roll("2027-01-06", [ana])).json().error, "DIA_FORA_DO_CURSO");
     await roll("2027-01-07", [ana]);
     assert.deepEqual((await roll("2027-01-07", [ana, bruno, carla])).json().classes, [{ date: "2027-01-07", present: [ana, bruno] }]);
+    // One day is still missing.
+    assert.equal((await call("POST", `cursos/${course.id}/finalizar`)).json().error, "CHAMADA_INCOMPLETA");
     await roll("2027-01-08", [ana]);
     const statuses = (await call("POST", `cursos/${course.id}/finalizar`)).json().participants.map((person) => person.status);
     assert.deepEqual(statuses, ["finished", "enrolled", "pending", "canceled"]);
     const after = (await call("DELETE", `cursos/${course.id}/chamada/2027-01-08`)).json();
     assert.deepEqual(after.classes.map((day) => day.date), ["2027-01-07"]);
+
+    // A day with a roll call cannot leave the course.
+    assert.equal((await call("PUT", `cursos/${course.id}`, COURSE)).json().error, "DIA_COM_CHAMADA");
+    assert.deepEqual((await call("PUT", `cursos/${course.id}`, { ...COURSE, days: TWO_DAYS.slice(0, 1) })).json().days, TWO_DAYS.slice(0, 1));
+  });
+
+  test("curso de vários dias: data do primeiro ao último, e o certificado só depois do último", async () => {
+    const { course, participants } = await courseWith(["Ana Souza"], { days: [...TWO_DAYS].reverse() });
+    assert.deepEqual([course.event_date, course.end_date], ["2027-01-07", "2027-01-08"]);
+    const today = clock;
+    clock -= 24 * 60 * 60 * 1000;
+    await call("PATCH", `matriculas/${participants[0].id}`, { status: "finished" });
+    assert.equal((await call("POST", `cursos/${course.id}/emitir`)).json().error, "CURSO_NAO_REALIZADO");
+    clock = today;
+    const { code } = (await call("POST", `cursos/${course.id}/emitir`)).json().participants[0];
+    const shown = (await app.inject(`/api/certificados/${code}`)).json();
+    assert.deepEqual([shown.date, shown.endDate], ["2027-01-07", "2027-01-08"]);
   });
 
   test("materiais: links só da web e arquivos dos tipos aceitos, por curso", async () => {
@@ -562,7 +592,7 @@ describe("API", () => {
   });
 
   test("o aluno vê a própria frequência e só abre materiais de curso em que está matriculado", async () => {
-    const { course, participants } = await courseWith(["Ana Souza; ana@exemplo.com", "Bruno Lima; bruno@exemplo.com"]);
+    const { course, participants } = await courseWith(["Ana Souza; ana@exemplo.com", "Bruno Lima; bruno@exemplo.com"], { days: [...TWO_DAYS, { date: "2027-01-09", start: "08:00", end: "12:00" }] });
     const ana = participants.find((person) => person.name === "Ana Souza");
     const bruno = participants.find((person) => person.name === "Bruno Lima");
     await call("PUT", `cursos/${course.id}/chamada`, { date: "2027-01-07", present: [ana.id, bruno.id] });
@@ -576,7 +606,11 @@ describe("API", () => {
     const area = async () => (await student("GET", "", undefined, { cookie })).json().courses[0];
     const open = async (id, headers = { cookie }) => (await student("GET", `/materiais/${id}`, undefined, headers)).statusCode;
     const shown = await area();
-    assert.deepEqual(shown.classes, [{ date: "2027-01-07", present: true }, { date: "2027-01-08", present: false }]);
+    assert.deepEqual(shown.days, [
+      { date: "2027-01-07", start: "18:00", end: "22:00", present: true },
+      { date: "2027-01-08", start: "08:00", end: "17:00", present: false },
+      { date: "2027-01-09", start: "08:00", end: "12:00", present: null },
+    ]);
     assert.deepEqual(shown.materials.map((item) => [item.title, item.url, item.fileName]), [["Vídeo", "https://exemplo.com/", null], ["Slides", null, "aula.pdf"]]);
     assert.deepEqual([await open(file.id), await open(otherFile.id), await open(shown.materials[0].id), await open(file.id, {})], [200, 404, 404, 401]);
 
