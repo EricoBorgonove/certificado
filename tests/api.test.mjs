@@ -467,6 +467,29 @@ describe("API", () => {
     assert.equal((await student("POST", "/inscricao", { courseId: course.id }, caio)).json().error, "INSCRICAO_FECHADA");
   });
 
+  test("página inicial: mostra os próximos cursos preenchidos e não ocultos", async () => {
+    const { course } = await courseWith(["Ana Souza"]);
+    const { course: next } = (await call("POST", "cursos", { ...COURSE, name: "Outro curso", event_date: "2027-02-01" })).json();
+    const home = async () => (await app.inject("/api/cursos")).json().courses;
+    assert.deepEqual(await home(), []);
+    await call("PUT", `cursos/${next.id}/inscricao`, SIGNUP);
+    await call("PUT", `cursos/${course.id}/inscricao`, { ...SIGNUP, signup_open: false });
+    assert.deepEqual((await home()).map((item) => [item.name, item.open]), [[COURSE.name, false], ["Outro curso", true]]);
+    assert.ok(!JSON.stringify(await home()).includes("Ana"));
+    assert.equal((await app.inject("/api/cursos")).headers["access-control-allow-origin"], "*");
+
+    const hide = (hidden, headers) => call("PUT", `cursos/${next.id}/visibilidade`, { hidden }, headers);
+    assert.equal((await hide(true, { cookie: "" })).statusCode, 401);
+    assert.equal((await hide(true)).json().course.hidden, 1);
+    // Saving the sign-up again keeps it hidden, and the sign-up page still opens.
+    await call("PUT", `cursos/${next.id}/inscricao`, SIGNUP);
+    assert.deepEqual((await home()).map((item) => item.id), [course.id]);
+    assert.equal((await app.inject(`/api/inscricao/${next.id}`)).statusCode, 200);
+    await hide(false);
+    clock += 24 * 60 * 60 * 1000;
+    assert.deepEqual((await home()).map((item) => item.id), [next.id]);
+  });
+
   test("chamada: só matriculados, um registro por dia, e finaliza quem foi a todas as aulas", async () => {
     const { course, participants } = await courseWith(["Ana Souza", "Bruno Lima", "Carla Dias", "Davi Reis"]);
     const [ana, bruno, carla, davi] = participants.map((person) => person.id);

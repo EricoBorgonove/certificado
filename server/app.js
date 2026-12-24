@@ -182,6 +182,29 @@ export async function buildCertificatesApp({
     };
   });
 
+  /** For the home page of the site: the next courses with the sign-up texts filled in, unless hidden. */
+  app.get("/api/cursos", async (request, reply) => {
+    // Read by another address (www.borgonove.com). Only public data, no session.
+    reply.header("Access-Control-Allow-Origin", "*").header("Cache-Control", "no-cache");
+    const today = dbNow().slice(0, 10);
+    const courses = (await repository.listCourses())
+      .filter((course) => !course.hidden && course.event_date >= today && course.schedule && course.address && course.price)
+      .sort((a, b) => a.event_date.localeCompare(b.event_date) || a.id - b.id);
+    return {
+      ok: true,
+      courses: courses.map((course) => ({
+        id: course.id,
+        name: course.name,
+        date: course.event_date,
+        schedule: course.schedule,
+        address: course.address,
+        price: course.price,
+        note: course.signup_note,
+        open: Boolean(course.signup_open),
+      })),
+    };
+  });
+
   // --- Login, student area and admin
   await app.register(async (scope) => {
     const students = createStudentSessions({ repository, production, now });
@@ -392,6 +415,12 @@ export async function buildCertificatesApp({
       routes.put("/cursos/:id/inscricao", async (request) => {
         const course = await courseOf(request);
         await repository.updateSignup(course.id, normalizeSignup(request.body));
+        return details(course.id);
+      });
+
+      routes.put("/cursos/:id/visibilidade", async (request) => {
+        const course = await courseOf(request);
+        await repository.setHidden(course.id, request.body?.hidden === true);
         return details(course.id);
       });
 
