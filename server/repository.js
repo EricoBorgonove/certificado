@@ -135,5 +135,72 @@ export function createCertificateRepository(pool) {
     async setRevoked(id, revokedAt) {
       await rows("UPDATE cert_participants SET revoked_at = ? WHERE id = ?", [revokedAt, id]);
     },
+
+    // --- Student area
+    async hasStudent(email) {
+      const found = await rows("SELECT id FROM cert_participants WHERE email = ? COLLATE utf8mb4_bin LIMIT 1", [email]);
+      return found.length > 0;
+    },
+
+    /** The student's courses, the most recent first, with or without a certificate. */
+    async listStudentCourses(email) {
+      return rows(
+        `SELECT p.id, p.name, p.code, p.issued_at, p.revoked_at, c.name AS course, c.event_date, c.place, c.hours
+        FROM cert_participants p JOIN cert_courses c ON c.id = p.course_id
+        WHERE p.email = ? COLLATE utf8mb4_bin ORDER BY c.event_date DESC, p.id DESC`,
+        [email],
+      );
+    },
+
+    /** A new code replaces the previous one. */
+    async saveLoginCode({ email, codeHash, expiresAtMs }) {
+      await rows("REPLACE INTO cert_login_codes (email, code_hash, attempts, expires_at_ms) VALUES (?, ?, 0, ?)", [
+        email,
+        codeHash,
+        expiresAtMs,
+      ]);
+    },
+
+    /** Uses up one attempt and returns the hash, or null when there is no code to try. */
+    async takeLoginAttempt({ email, nowMs, maxAttempts }) {
+      const result = await rows(
+        "UPDATE cert_login_codes SET attempts = attempts + 1 WHERE email = ? AND attempts < ? AND expires_at_ms > ?",
+        [email, maxAttempts, nowMs],
+      );
+      if (result.affectedRows === 0) return null;
+      const [login] = await rows("SELECT code_hash FROM cert_login_codes WHERE email = ?", [email]);
+      return login?.code_hash ?? null;
+    },
+
+    async deleteLoginCode(email) {
+      const result = await rows("DELETE FROM cert_login_codes WHERE email = ?", [email]);
+      return result.affectedRows > 0;
+    },
+
+    async createStudentSession({ idHash, email, expiresAtMs }) {
+      await rows("INSERT INTO cert_student_sessions (id_hash, email, expires_at_ms) VALUES (?, ?, ?)", [
+        idHash,
+        email,
+        expiresAtMs,
+      ]);
+    },
+
+    /** The e-mail of a live session, or null. */
+    async findStudentSession(idHash, nowMs) {
+      const [session] = await rows("SELECT email FROM cert_student_sessions WHERE id_hash = ? AND expires_at_ms > ?", [
+        idHash,
+        nowMs,
+      ]);
+      return session?.email ?? null;
+    },
+
+    async deleteStudentSession(idHash) {
+      await rows("DELETE FROM cert_student_sessions WHERE id_hash = ?", [idHash]);
+    },
+
+    async deleteExpiredStudentLogins(nowMs) {
+      await rows("DELETE FROM cert_login_codes WHERE expires_at_ms <= ?", [nowMs]);
+      await rows("DELETE FROM cert_student_sessions WHERE expires_at_ms <= ?", [nowMs]);
+    },
   };
 }

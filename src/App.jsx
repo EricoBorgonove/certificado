@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { CookieBanner, Footer, Navbar, ScrollToTop, UiProvider } from "@borgonove/ui";
 import RequireAdmin from "./admin/RequireAdmin";
 import { useAdminAuth } from "./admin/useAdminAuth";
+import Aluno from "./pages/Aluno";
 import Certificado from "./pages/Certificado";
 import Inicio from "./pages/Inicio";
 
@@ -27,6 +28,7 @@ export default function App() {
             <Routes>
               <Route path="/" element={<Inicio />} />
               <Route path="/c/:code" element={<Certificado />} />
+              <Route path="/aluno" element={<Aluno />} />
               <Route path="/admin/login" element={<AdminLogin />} />
               <Route path="/admin" element={<RequireAdmin><AdminCursos /></RequireAdmin>} />
               <Route path="/admin/cursos/:id" element={<RequireAdmin><AdminCurso /></RequireAdmin>} />

@@ -38,6 +38,10 @@ export default function Inicio() {
         />
         <Button type="submit">{t.validate}</Button>
       </Panel>
+      <Panel title={t.studentTitle} className="max-w-xl">
+        <p className="ui-muted">{t.studentInvite}</p>
+        <Button to="/aluno" variant="secondary" className="w-fit">{t.studentOpen}</Button>
+      </Panel>
     </PageTemplate>
   );
 }

@@ -2,6 +2,8 @@
 export function createMemoryCertificates() {
   const courses = [];
   const participants = [];
+  const loginCodes = new Map();
+  const studentSessions = new Map();
   let nextId = 1;
   const copy = (value) => (value ? { ...value } : null);
   const participant = (id) => participants.find((item) => item.id === id);
@@ -67,6 +69,41 @@ export function createMemoryCertificates() {
     async setRevoked(id, revokedAt) {
       participant(id).revoked_at = revokedAt;
     },
+    async hasStudent(email) {
+      return participants.some((item) => item.email === email);
+    },
+    async listStudentCourses(email) {
+      return participants
+        .filter((item) => item.email === email)
+        .map((item) => {
+          const course = courses.find(({ id }) => id === item.course_id);
+          return { ...item, course: course.name, event_date: course.event_date, place: course.place, hours: course.hours };
+        })
+        .sort((a, b) => b.event_date.localeCompare(a.event_date) || b.id - a.id);
+    },
+    async saveLoginCode({ email, codeHash, expiresAtMs }) {
+      loginCodes.set(email, { codeHash, expiresAtMs, attempts: 0 });
+    },
+    async takeLoginAttempt({ email, nowMs, maxAttempts }) {
+      const login = loginCodes.get(email);
+      if (!login || login.attempts >= maxAttempts || login.expiresAtMs <= nowMs) return null;
+      login.attempts += 1;
+      return login.codeHash;
+    },
+    async deleteLoginCode(email) {
+      return loginCodes.delete(email);
+    },
+    async createStudentSession({ idHash, email, expiresAtMs }) {
+      studentSessions.set(idHash, { email, expiresAtMs });
+    },
+    async findStudentSession(idHash, nowMs) {
+      const session = studentSessions.get(idHash);
+      return session && session.expiresAtMs > nowMs ? session.email : null;
+    },
+    async deleteStudentSession(idHash) {
+      studentSessions.delete(idHash);
+    },
+    async deleteExpiredStudentLogins() {},
   };
 }
 

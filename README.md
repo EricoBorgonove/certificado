@@ -1,6 +1,6 @@
 # Certificados
 
-Aplicação de certificados.borgonove.com: valida o código, gera o PDF e tem o painel de emissão.
+Aplicação de certificados.borgonove.com: valida o código, gera o PDF e tem a área do aluno e o painel de emissão.
 O menu, o rodapé e o tema vêm do pacote [@borgonove/ui](https://github.com/EricoBorgonove/borgonove-ui),
 o mesmo do site. O login usa os usuários do admin do site.
 
@@ -33,7 +33,10 @@ alunos, marque quem esteve presente e clique em **Emitir**. A emissão só abre 
 - **Código**: `IEC-2027-7K4M9Q`. O final é aleatório, para ninguém listar a turma trocando o número.
 - **E-mail**: na lista, escreva `Ana Souza; ana@exemplo.com`. Envie um teste para você e depois
   para a turma. Cada aluno recebe o link e o PDF; quem já recebeu não entra no próximo envio.
-- **Privacidade**: o banco guarda o nome e o e-mail do aluno; o e-mail só aparece no painel. A página pública mostra o que está no
+- **Área do aluno**: em `/aluno`, o aluno digita o e-mail que está na lista e recebe um código de 6 dígitos,
+  sem senha. Vê os cursos dele e baixa os certificados. Quem está na lista sem e-mail não consegue entrar.
+  Precisa do envio de e-mail ligado. A sessão dura 7 dias e não tem relação com o login do admin.
+- **Privacidade**: o banco guarda o nome e o e-mail do aluno; o e-mail só aparece no painel e para o próprio aluno. A página pública mostra o que está no
   certificado e não aparece em buscadores.
 - **Cancelar**: a página passa a dizer que o certificado não vale mais. O código não é reutilizado.
 - **Assinatura**: enviada pelo painel e guardada no banco. Não coloque a imagem neste repositório,

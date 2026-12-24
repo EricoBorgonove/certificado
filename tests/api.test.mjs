@@ -59,7 +59,7 @@ describe("regras", () => {
 
   test("o esquema cria só as tabelas dos certificados", () => {
     const statements = schemaStatements();
-    assert.equal(statements.length, 2);
+    assert.equal(statements.length, 4);
     for (const statement of statements) assert.match(statement, /^CREATE TABLE IF NOT EXISTS cert_/);
   });
 });
@@ -226,6 +226,94 @@ describe("API", () => {
     assert.equal((await call("POST", `cursos/${course.id}/email-teste`, { email: "" })).statusCode, 400);
     assert.equal((await call("POST", `cursos/${course.id}/email-teste`, { email: "erico@exemplo.com" })).statusCode, 200);
     assert.match(mailer.sent[0].text, /IEC-2027-MODELO/);
+  });
+
+  function student(method, url, payload, headers = {}) {
+    return app.inject({ method, url: `/api/aluno${url}`, headers: { host: HOST, origin: `https://${HOST}`, ...headers }, payload });
+  }
+
+  async function requestCode(email) {
+    const before = mailer.sent.length;
+    const response = await student("POST", "/codigo", { email });
+    // The message goes out after the answer.
+    await new Promise((resolve) => setImmediate(resolve));
+    return { response, code: mailer.sent.length > before ? mailer.sent.at(-1).text.match(/\b\d{6}\b/)[0] : null };
+  }
+
+  async function studentLogin(email) {
+    const { code } = await requestCode(email);
+    const response = await student("POST", "/entrar", { email, code });
+    return response.headers["set-cookie"].split(";")[0];
+  }
+
+  test("o aluno entra com o código do e-mail e vê só os próprios cursos", async () => {
+    const { course, participants } = await courseWith(["Ana Souza; ana@exemplo.com", "Bruno Lima; bruno@exemplo.com"]);
+    await call("PATCH", `alunos/${participants[0].id}`, { attended: true });
+    clock = Date.parse("2027-01-07T12:00:00Z");
+    const ana = { cookie: await studentLogin("Ana@Exemplo.com ") };
+    assert.equal((await student("GET", "", undefined, ana)).json().courses[0].status, "upcoming");
+
+    clock = Date.parse("2027-01-08T21:00:00Z");
+    const code = (await call("POST", `cursos/${course.id}/emitir`)).json().participants[0].code;
+    const area = (await student("GET", "", undefined, ana)).json();
+    assert.equal(area.email, "ana@exemplo.com");
+    assert.deepEqual(area.courses.map((item) => [item.name, item.status, item.code]), [["Ana Souza", "valid", code]]);
+
+    const bruno = { cookie: await studentLogin("bruno@exemplo.com") };
+    assert.deepEqual((await student("GET", "", undefined, bruno)).json().courses.map((item) => [item.name, item.status]), [["Bruno Lima", "pending"]]);
+
+    await call("POST", `alunos/${participants[0].id}/revogar`);
+    const [revoked] = (await student("GET", "", undefined, ana)).json().courses;
+    assert.deepEqual([revoked.status, revoked.code], ["revoked", undefined]);
+
+    await student("POST", "/sair", undefined, ana);
+    assert.deepEqual((await student("GET", "", undefined, ana)).json(), { ok: true, authenticated: false });
+    clock += 8 * 24 * 60 * 60 * 1000;
+    assert.equal((await student("GET", "", undefined, bruno)).json().authenticated, false);
+  });
+
+  test("a sessão do aluno não abre o painel, e o pedido de outro site é recusado", async () => {
+    await courseWith(["Ana Souza; ana@exemplo.com"]);
+    const cookie = await studentLogin("ana@exemplo.com");
+    assert.equal((await call("GET", "cursos", undefined, { cookie })).statusCode, 401);
+    assert.equal((await call("GET", "cursos", undefined, { cookie: cookie.replace("borgonove_aluno", "borgonove_admin") })).statusCode, 401);
+    assert.equal((await student("POST", "/codigo", { email: "ana@exemplo.com" }, { origin: "https://outro.com" })).statusCode, 403);
+  });
+
+  test("não revela se o e-mail está cadastrado, nem quando o envio falha", async () => {
+    await courseWith(["Ana Souza; ana@exemplo.com"]);
+    const known = await requestCode("ana@exemplo.com");
+    const unknown = await requestCode("outra@exemplo.com");
+    mailer.failure = new Error("recusado");
+    const failed = await requestCode("ana@exemplo.com");
+    for (const { response } of [known, unknown, failed]) assert.deepEqual([response.statusCode, response.json()], [200, { ok: true }]);
+    assert.ok(known.code);
+    assert.equal(unknown.code, null);
+    const wrong = await student("POST", "/entrar", { email: "outra@exemplo.com", code: "123456" });
+    assert.deepEqual([wrong.statusCode, wrong.json().error], [401, "CODIGO_INVALIDO"]);
+  });
+
+  test("o código vale uma vez, por 10 minutos e para 5 tentativas", async () => {
+    await courseWith(["Ana Souza; ana@exemplo.com"]);
+    const email = "ana@exemplo.com";
+    const enter = async (code) => (await student("POST", "/entrar", { email, code })).statusCode;
+
+    const first = (await requestCode(email)).code;
+    assert.equal(await enter(first), 200);
+    assert.equal(await enter(first), 401);
+
+    const expired = (await requestCode(email)).code;
+    clock += 10 * 60 * 1000;
+    assert.equal(await enter(expired), 401);
+
+    const guessed = (await requestCode(email)).code;
+    const wrong = guessed === "000000" ? "111111" : "000000";
+    for (let i = 0; i < 5; i += 1) assert.equal(await enter(wrong), 401);
+    assert.equal(await enter(guessed), 401);
+
+    await requestCode(email);
+    const limited = await requestCode(email);
+    assert.deepEqual([limited.response.statusCode, limited.code], [429, null]);
   });
 
   test("consultas a códigos inexistentes são limitadas", async () => {

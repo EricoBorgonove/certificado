@@ -39,3 +39,20 @@ CREATE TABLE IF NOT EXISTS cert_participants (
   KEY idx_cert_participants_course (course_id),
   CONSTRAINT fk_cert_participants_course FOREIGN KEY (course_id) REFERENCES cert_courses (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Student login: the code sent by e-mail (only its hash) and the sessions.
+-- utf8mb4_bin: "josé@" and "jose@" are different mailboxes.
+CREATE TABLE IF NOT EXISTS cert_login_codes (
+  email VARCHAR(254) NOT NULL,
+  code_hash CHAR(64) NOT NULL,
+  attempts TINYINT UNSIGNED NOT NULL DEFAULT 0,
+  expires_at_ms BIGINT UNSIGNED NOT NULL,
+  PRIMARY KEY (email)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+
+CREATE TABLE IF NOT EXISTS cert_student_sessions (
+  id_hash CHAR(64) NOT NULL,
+  email VARCHAR(254) NOT NULL,
+  expires_at_ms BIGINT UNSIGNED NOT NULL,
+  PRIMARY KEY (id_hash)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;

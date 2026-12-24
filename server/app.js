@@ -9,13 +9,14 @@ import { createRateLimiter } from "./rateLimit.js";
 import { fail, registerAdminAuth } from "./adminAuth.js";
 import { securityHeaders } from "./security.js";
 import { renderCertificate } from "./pdf.js";
+import { registerStudentAuth } from "./studentAuth.js";
 import { buildCertificateEmail } from "./email.js";
 import { CertificateError, createCode, normalizeCode, normalizeCourse, normalizeEmail, normalizeName, parseId, parseSignature, parseStudentLine } from "./rules.js";
 
 const MAX_NAMES = 300;
 
 /**
- * HTTP server: public validation, PDF and the admin. The database and the
+ * HTTP server: public validation, PDF, the student area and the admin. The database and the
  * clock are injected, so the tests run without network.
  */
 export async function buildCertificatesApp({
@@ -37,6 +38,7 @@ export async function buildCertificatesApp({
   lookupLimit = { limit: 120, windowMs: 5 * 60 * 1000 },
   logger = true,
   admin = {},
+  student = {},
 }) {
   const app = Fastify({
     logger,
@@ -117,6 +119,46 @@ export async function buildCertificatesApp({
       validationUrl: validationUrl(participant.code),
     });
     return sendPdf(reply, pdf, `certificado-${participant.code}.pdf`);
+  });
+
+  // --- Student area: the courses and certificates of who is logged in.
+  await app.register(async (scope) => {
+    const { readEmail } = await registerStudentAuth(scope, {
+      repository,
+      mailer,
+      mail,
+      production,
+      allowedOrigins,
+      now,
+      logError,
+      ...student,
+    });
+
+    scope.get("/api/aluno", async (request) => {
+      const email = await readEmail(request);
+      if (!email) return { ok: true, authenticated: false };
+      const today = dbNow().slice(0, 10);
+      const statusOf = (item) => {
+        if (item.revoked_at) return "revoked";
+        if (item.code) return "valid";
+        return item.event_date > today ? "upcoming" : "pending";
+      };
+      const courses = (await repository.listStudentCourses(email)).map((item) => {
+        const status = statusOf(item);
+        const course = {
+          id: item.id,
+          status,
+          name: item.name,
+          course: item.course,
+          date: item.event_date,
+          place: item.place,
+          hours: item.hours,
+        };
+        if (status !== "valid") return course;
+        return { ...course, code: item.code, issuedAt: item.issued_at.slice(0, 10), url: validationUrl(item.code), linkedinOrganizationId };
+      });
+      return { ok: true, authenticated: true, email, courses };
+    });
   });
 
   // --- Admin
