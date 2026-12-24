@@ -73,7 +73,7 @@ describe("regras", () => {
 
   test("o esquema cria só as tabelas dos certificados", () => {
     const statements = schemaStatements();
-    assert.equal(statements.length, 6);
+    assert.equal(statements.length, 8);
     for (const statement of statements) assert.match(statement, /^CREATE TABLE IF NOT EXISTS cert_/);
   });
 });

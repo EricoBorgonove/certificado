@@ -82,3 +82,28 @@ CREATE TABLE IF NOT EXISTS cert_student_sessions (
   PRIMARY KEY (id_hash),
   CONSTRAINT fk_cert_student_sessions_student FOREIGN KEY (student_id) REFERENCES cert_students (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- What the students of a course can open: a link or a file.
+CREATE TABLE IF NOT EXISTS cert_materials (
+  id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  course_id INT UNSIGNED NOT NULL,
+  title VARCHAR(160) NOT NULL,
+  -- NULL when it is a file.
+  url VARCHAR(1000) NULL,
+  file_name VARCHAR(160) NULL,
+  file_size INT UNSIGNED NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  KEY idx_cert_materials_course (course_id),
+  CONSTRAINT fk_cert_materials_course FOREIGN KEY (course_id) REFERENCES cert_courses (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- The content of a file, in parts smaller than the database's packet limit.
+-- In the database it survives a new deploy and is part of its backup.
+CREATE TABLE IF NOT EXISTS cert_material_chunks (
+  material_id INT UNSIGNED NOT NULL,
+  position SMALLINT UNSIGNED NOT NULL,
+  content MEDIUMBLOB NOT NULL,
+  PRIMARY KEY (material_id, position),
+  CONSTRAINT fk_cert_material_chunks_material FOREIGN KEY (material_id) REFERENCES cert_materials (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
