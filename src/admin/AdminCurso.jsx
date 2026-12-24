@@ -2,6 +2,7 @@ import { useEffect, useId, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { Button, Dialog, Field, Notice, PageTemplate, Panel, Select, Table, TableContainer, Textarea } from "@borgonove/ui";
 import CourseForm from "./CourseForm";
+import Materials from "./Materials";
 import RollCall from "./RollCall";
 import { signatureFromPhoto } from "./signature";
 import { STATUS_OPTIONS } from "./status";
@@ -63,7 +64,7 @@ export default function AdminCurso() {
     );
   }
 
-  const { course, participants, classes, publicUrl, emailEnabled } = details;
+  const { course, participants, classes, materials, publicUrl, emailEnabled } = details;
   const waiting = participants.filter((person) => person.status === "finished" && !person.code).length;
   const issued = participants.filter((person) => person.code).length;
   const toEmail = participants.filter((person) => person.code && !person.revoked_at && person.email && !person.emailed_at);
@@ -252,6 +253,8 @@ export default function AdminCurso() {
       </Panel>
 
       <RollCall course={course} participants={participants} classes={classes} busy={busy} run={run} />
+
+      <Materials course={course} materials={materials} busy={busy} run={run} />
 
       <Panel title="Certificados">
         <div className="ui-actions">

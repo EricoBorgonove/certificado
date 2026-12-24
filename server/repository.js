@@ -121,6 +121,9 @@ export const COURSE_FIELDS = [
 ];
 
 const COURSE_COLUMNS = `c.id, ${COURSE_FIELDS.map((field) => `c.${field}`).join(", ")}`;
+// Size of each stored part of a file.
+const CHUNK_BYTES = 512 * 1024;
+const MATERIAL = "SELECT id, course_id, title, url, file_name, file_size, created_at FROM cert_materials";
 const PROFILE_KEYS = PROFILE_FIELDS.map((field) => field.key);
 const STUDENT = `SELECT id, name, email, password_hash IS NOT NULL AS has_password, approval, accepted_at, ${PROFILE_KEYS.join(", ")}
   FROM cert_students`;
@@ -227,6 +230,58 @@ export function createCertificateRepository(pool) {
       );
     },
 
+    // --- Materials
+    async listMaterials(courseId) {
+      return rows(`${MATERIAL} WHERE course_id = ? ORDER BY id`, [courseId]);
+    },
+
+    async findMaterial(id) {
+      const [material] = await rows(`${MATERIAL} WHERE id = ?`, [id]);
+      return material ?? null;
+    },
+
+    async insertLink(courseId, { title, url }) {
+      await rows("INSERT INTO cert_materials (course_id, title, url) VALUES (?, ?, ?)", [courseId, title, url]);
+    },
+
+    /** All the parts or nothing: a file is never left incomplete. */
+    async insertFile(courseId, { title, fileName, content }) {
+      const connection = await pool.getConnection();
+      try {
+        await connection.beginTransaction();
+        const [{ insertId }] = await connection.execute(
+          "INSERT INTO cert_materials (course_id, title, file_name, file_size) VALUES (?, ?, ?, ?)",
+          [courseId, title, fileName, content.length],
+        );
+        for (let position = 0; position * CHUNK_BYTES < content.length; position += 1) {
+          await connection.execute("INSERT INTO cert_material_chunks (material_id, position, content) VALUES (?, ?, ?)", [
+            insertId,
+            position,
+            content.subarray(position * CHUNK_BYTES, (position + 1) * CHUNK_BYTES),
+          ]);
+        }
+        await connection.commit();
+      } catch (error) {
+        await connection.rollback();
+        throw error;
+      } finally {
+        connection.release();
+      }
+    },
+
+    /** The file, one part in memory at a time. */
+    async *readFile(id) {
+      for (let position = 0; ; position += 1) {
+        const [chunk] = await rows("SELECT content FROM cert_material_chunks WHERE material_id = ? AND position = ?", [id, position]);
+        if (!chunk) return;
+        yield chunk.content;
+      }
+    },
+
+    async deleteMaterial(id) {
+      await rows("DELETE FROM cert_materials WHERE id = ?", [id]);
+    },
+
     /** Never replaces a code: an issued certificate keeps it for good. */
     async issue(id, { code, issuedAt }) {
       const result = await rows("UPDATE cert_participants SET code = ?, issued_at = ? WHERE id = ? AND code IS NULL", [
@@ -314,7 +369,7 @@ export function createCertificateRepository(pool) {
 
     async listStudentCourses(studentId) {
       return rows(
-        `SELECT p.id, p.status, p.code, p.issued_at, p.revoked_at, c.name AS course, c.event_date, c.place, c.hours
+        `SELECT p.id, p.course_id, p.status, p.code, p.issued_at, p.revoked_at, c.name AS course, c.event_date, c.place, c.hours
         FROM cert_participants p JOIN cert_courses c ON c.id = p.course_id
         WHERE p.student_id = ? ORDER BY c.event_date DESC, p.id DESC`,
         [studentId],

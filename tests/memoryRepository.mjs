@@ -4,6 +4,7 @@ export function createMemoryCertificates() {
   const participants = [];
   const students = [];
   const attendance = [];
+  const materials = [];
   const passwordTokens = new Map();
   const studentSessions = new Map();
   let nextId = 1;
@@ -88,6 +89,24 @@ export function createMemoryCertificates() {
       for (let i = attendance.length - 1; i >= 0; i -= 1) {
         if (attendance[i].class_date === date && participant(attendance[i].participant_id)?.course_id === courseId) attendance.splice(i, 1);
       }
+    },
+    async listMaterials(courseId) {
+      return materials.filter((item) => item.course_id === courseId).map(({ content: _content, ...item }) => item);
+    },
+    async findMaterial(id) {
+      return copy(materials.find((item) => item.id === id));
+    },
+    async insertLink(courseId, { title, url }) {
+      materials.push({ id: nextId++, course_id: courseId, title, url, file_name: null, file_size: null });
+    },
+    async insertFile(courseId, { title, fileName, content }) {
+      materials.push({ id: nextId++, course_id: courseId, title, url: null, file_name: fileName, file_size: content.length, content });
+    },
+    async *readFile(id) {
+      yield materials.find((item) => item.id === id).content;
+    },
+    async deleteMaterial(id) {
+      materials.splice(materials.findIndex((item) => item.id === id), 1);
     },
     async listStudents() {
       return students.map(({ password_hash: hash, ...item }) => ({

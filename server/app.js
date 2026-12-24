@@ -10,13 +10,15 @@ import { fail, registerAdminAuth } from "./adminAuth.js";
 import { isAllowedOrigin, securityHeaders } from "./security.js";
 import { renderCertificate } from "./pdf.js";
 import { createStudentSessions, registerStudentPassword } from "./studentAuth.js";
+import { MATERIAL_MAX_BYTES } from "../shared/materials.js";
 import { isProfileComplete, PROFILE_FIELDS } from "../shared/profile.js";
 import { buildApprovalEmail, buildCertificateEmail } from "./email.js";
+import { normalizeFile, normalizeLink, sendMaterial } from "./materials.js";
 import { normalizeProfile } from "./profile.js";
 import { CertificateError, createCode, isValidDate, normalizeCode, normalizeCourse, normalizeEmail, normalizeName, normalizeStatus, parseId, parseSignature, parseStudentLine } from "./rules.js";
 
 const MAX_NAMES = 300;
-// Who is in the roll call.
+// Who is in the roll call and can open the materials.
 const IN_CLASS = new Set(["enrolled", "finished"]);
 
 function profileOf(student) {
@@ -170,7 +172,17 @@ export async function buildCertificatesApp({
     scope.get("/api/aluno", async (request) => {
       const current = await students.read(request);
       if (!current) return { ok: true, authenticated: false };
-      const courses = (await repository.listStudentCourses(current.id)).map((item) => ({
+      /** Own attendance and materials: only for who is, or was, in the class. */
+      async function classroomOf(item) {
+        if (!IN_CLASS.has(item.status)) return { classes: [], materials: [] };
+        const classes = classesFrom(await repository.listAttendance(item.course_id));
+        const materials = await repository.listMaterials(item.course_id);
+        return {
+          classes: classes.map(({ date, present }) => ({ date, present: present.includes(item.id) })),
+          materials: materials.map(({ id, title, url, file_name: fileName, file_size: fileSize }) => ({ id, title, url, fileName, fileSize })),
+        };
+      }
+      const describe = async (item) => ({
         id: item.id,
         status: item.status,
         course: item.course,
@@ -185,7 +197,9 @@ export async function buildCertificatesApp({
             url: validationUrl(item.code),
             linkedinOrganizationId,
           }),
-      }));
+        ...(await classroomOf(item)),
+      });
+      const courses = await Promise.all((await repository.listStudentCourses(current.id)).map(describe));
       return {
         ok: true,
         authenticated: true,
@@ -195,6 +209,19 @@ export async function buildCertificatesApp({
         student: profileOf(current),
         courses,
       };
+    });
+
+    /** A file of a course the student is, or was, in. For anyone else it does not exist. */
+    scope.get("/api/aluno/materiais/:id", async (request, reply) => {
+      const current = await students.read(request);
+      if (!current) return fail(reply, 401, "NAO_AUTENTICADO");
+      const id = parseId(request.params.id);
+      const material = id ? await repository.findMaterial(id) : null;
+      const allowed =
+        material?.file_name &&
+        (await repository.listStudentCourses(current.id)).some((item) => item.course_id === material.course_id && IN_CLASS.has(item.status));
+      if (!allowed) throw new CertificateError("MATERIAL_NAO_ENCONTRADO", 404);
+      return sendMaterial(reply, material, repository.readFile(material.id));
     });
 
     /** The student's own data. The e-mail, which is the login, is changed by the admin. */
@@ -278,6 +305,7 @@ export async function buildCertificatesApp({
           course: { ...course, has_signature: Boolean(signature) },
           participants: await repository.listParticipants(id),
           classes: classesFrom(await repository.listAttendance(id)),
+          materials: await repository.listMaterials(id),
           publicUrl,
           emailEnabled: Boolean(mailer),
         };
@@ -399,6 +427,44 @@ export async function buildCertificatesApp({
           if (person.status === "enrolled" && always) await repository.setStatus(person.id, "finished");
         }
         return details(course.id);
+      });
+
+      // Materials
+      async function materialOf(request) {
+        const id = parseId(request.params.id);
+        const material = id ? await repository.findMaterial(id) : null;
+        if (!material) throw new CertificateError("MATERIAL_NAO_ENCONTRADO", 404);
+        return material;
+      }
+
+      routes.post("/cursos/:id/links", async (request) => {
+        const course = await courseOf(request);
+        await repository.insertLink(course.id, normalizeLink(request.body));
+        return details(course.id);
+      });
+
+      /** The body is the file itself; the title and the file name are in the query. */
+      routes.addContentTypeParser("application/octet-stream", { parseAs: "buffer" }, async (request, body) => body);
+      const beforeUpload = async (request, reply) => {
+        // Checked before the body too: only the admin makes the server receive a large file.
+        if (!(await guard(request, reply))) return reply;
+      };
+      routes.post("/cursos/:id/arquivos", { bodyLimit: MATERIAL_MAX_BYTES, onRequest: beforeUpload }, async (request) => {
+        const course = await courseOf(request);
+        await repository.insertFile(course.id, normalizeFile({ title: request.query.titulo, fileName: request.query.nome }, request.body));
+        return details(course.id);
+      });
+
+      routes.get("/materiais/:id", async (request, reply) => {
+        const material = await materialOf(request);
+        if (!material.file_name) throw new CertificateError("MATERIAL_NAO_ENCONTRADO", 404);
+        return sendMaterial(reply, material, repository.readFile(material.id));
+      });
+
+      routes.delete("/materiais/:id", async (request) => {
+        const material = await materialOf(request);
+        await repository.deleteMaterial(material.id);
+        return details(material.course_id);
       });
 
       // Students

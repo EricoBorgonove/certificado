@@ -86,9 +86,18 @@ const TEXT = {
     savePassword: "Salvar e entrar",
     signOut: "Sair",
     hello: (name) => `Olá, ${name}!`,
-    areaDescription: "Aqui ficam os seus cursos e certificados.",
+    areaDescription: "Aqui ficam os seus cursos, com os materiais, a sua frequência e o certificado.",
     noCourses: "Você ainda não está em um curso",
     noCoursesText: "Quando a sua matrícula for feita, o curso aparece aqui.",
+    certificate: "Certificado",
+    materials: "Materiais",
+    noMaterials: "Os materiais do curso aparecem aqui quando forem publicados.",
+    link: "Link",
+    attendance: "Frequência",
+    noAttendance: "Ainda não houve chamada neste curso.",
+    attendanceSummary: (present, total) => `${present} de ${total} ${total === 1 ? "aula" : "aulas"} (${Math.round((present / total) * 100)}%)`,
+    present: "Presente",
+    absent: "Ausente",
     open: "Ver certificado",
     status: { pending: "Pré-matriculado", enrolled: "Matriculado", canceled: "Matrícula cancelada", finished: "Finalizado" },
     pendingText: "Sua matrícula será confirmada depois do pagamento.",
@@ -193,6 +202,15 @@ const TEXT = {
     areaDescription: "Your courses and certificates are here.",
     noCourses: "You are not in a course yet",
     noCoursesText: "Once you are enrolled, the course appears here.",
+    certificate: "Certificate",
+    materials: "Materials",
+    noMaterials: "The course materials appear here when they are published.",
+    link: "Link",
+    attendance: "Attendance",
+    noAttendance: "There has been no roll call in this course yet.",
+    attendanceSummary: (present, total) => `${present} of ${total} ${total === 1 ? "class" : "classes"} (${Math.round((present / total) * 100)}%)`,
+    present: "Present",
+    absent: "Absent",
     open: "View certificate",
     status: { pending: "Pre-enrolled", enrolled: "Enrolled", canceled: "Enrollment canceled", finished: "Finished" },
     pendingText: "Your enrollment is confirmed after payment.",
@@ -228,6 +246,12 @@ export function formatDate(isoDate, language = "pt") {
   return new Intl.DateTimeFormat(language === "en" ? "en-US" : "pt-BR", { dateStyle: "long", timeZone: "UTC" }).format(
     new Date(`${isoDate.slice(0, 10)}T00:00:00Z`),
   );
+}
+
+/** 1536000 -> "1,5 MB" */
+export function formatSize(bytes, language = "pt") {
+  const [value, unit] = bytes < 1024 * 1024 ? [Math.max(1, Math.round(bytes / 1024)), "KB"] : [bytes / 1024 / 1024, "MB"];
+  return `${new Intl.NumberFormat(language === "en" ? "en-US" : "pt-BR", { maximumFractionDigits: 1 }).format(value)} ${unit}`;
 }
 
 /** LinkedIn's "add to profile" form, filled in. */

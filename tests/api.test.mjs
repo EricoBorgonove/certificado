@@ -73,7 +73,7 @@ describe("regras", () => {
 
   test("o esquema cria só as tabelas dos certificados", () => {
     const statements = schemaStatements();
-    assert.equal(statements.length, 6);
+    assert.equal(statements.length, 8);
     for (const statement of statements) assert.match(statement, /^CREATE TABLE IF NOT EXISTS cert_/);
   });
 });
@@ -124,6 +124,11 @@ describe("API", () => {
       headers: { host: HOST, origin: `https://${HOST}`, cookie: session.cookie, "x-csrf-token": session.csrf, ...headers },
       payload,
     });
+  }
+
+  function upload(courseId, fileName, content, headers = {}) {
+    const query = new URLSearchParams({ titulo: "Slides", nome: fileName });
+    return call("POST", `cursos/${courseId}/arquivos?${query}`, Buffer.from(content), { "content-type": "application/octet-stream", ...headers });
   }
 
   async function courseWith(names) {
@@ -421,6 +426,52 @@ describe("API", () => {
     assert.deepEqual(statuses, ["finished", "enrolled", "pending", "canceled"]);
     const after = (await call("DELETE", `cursos/${course.id}/chamada/2027-01-08`)).json();
     assert.deepEqual(after.classes.map((day) => day.date), ["2027-01-07"]);
+  });
+
+  test("materiais: links só da web e arquivos dos tipos aceitos, por curso", async () => {
+    const { course } = await courseWith(["Ana Souza"]);
+    const link = (url) => call("POST", `cursos/${course.id}/links`, { title: "Vídeo", url });
+    for (const url of ["javascript:alert(1)", "exemplo", ""]) assert.equal((await link(url)).json().error, "LINK_INVALIDO");
+    assert.equal((await link("https://exemplo.com/v?a=1")).json().materials[0].url, "https://exemplo.com/v?a=1");
+
+    assert.equal((await upload(course.id, "pagina.html", "<b>")).json().error, "TIPO_DE_ARQUIVO");
+    assert.equal((await upload(course.id, "aula.pdf", "%PDF-1", { cookie: "" })).statusCode, 401);
+    assert.equal((await upload(course.id, "aula.pdf", Buffer.alloc(25 * 1024 * 1024 + 1))).statusCode, 413);
+    assert.equal((await upload(course.id, "vazio.pdf", "")).json().error, "ARQUIVO_VAZIO");
+    const { materials } = (await upload(course.id, "Aula 1 – introdução.pdf", "%PDF-1")).json();
+    assert.deepEqual([materials[1].title, materials[1].file_size], ["Slides", 6]);
+    const file = await call("GET", `materiais/${materials[1].id}`);
+    assert.equal(file.body, "%PDF-1");
+    assert.equal(file.headers["content-type"], "application/pdf");
+    assert.match(file.headers["content-disposition"], /^inline; filename="Aula 1  introducao.pdf"; filename\*=UTF-8''Aula%201/);
+    assert.equal((await call("GET", `materiais/${materials[0].id}`)).statusCode, 404);
+    assert.equal((await call("DELETE", `materiais/${materials[1].id}`)).json().materials.length, 1);
+  });
+
+  test("o aluno vê a própria frequência e só abre materiais de curso em que está matriculado", async () => {
+    const { course, participants } = await courseWith(["Ana Souza; ana@exemplo.com", "Bruno Lima; bruno@exemplo.com"]);
+    const ana = participants.find((person) => person.name === "Ana Souza");
+    const bruno = participants.find((person) => person.name === "Bruno Lima");
+    await call("PUT", `cursos/${course.id}/chamada`, { date: "2027-01-07", present: [ana.id, bruno.id] });
+    await call("PUT", `cursos/${course.id}/chamada`, { date: "2027-01-08", present: [bruno.id] });
+    await call("POST", `cursos/${course.id}/links`, { title: "Vídeo", url: "https://exemplo.com/" });
+    const file = (await upload(course.id, "aula.pdf", "%PDF-1")).json().materials[1];
+    const { course: other } = (await call("POST", "cursos", { ...COURSE, name: "Outro curso" })).json();
+    const otherFile = (await upload(other.id, "aula.pdf", "%PDF-2")).json().materials[0];
+
+    const cookie = await createPassword("ana@exemplo.com");
+    const area = async () => (await student("GET", "", undefined, { cookie })).json().courses[0];
+    const open = async (id, headers = { cookie }) => (await student("GET", `/materiais/${id}`, undefined, headers)).statusCode;
+    const shown = await area();
+    assert.deepEqual(shown.classes, [{ date: "2027-01-07", present: true }, { date: "2027-01-08", present: false }]);
+    assert.deepEqual(shown.materials.map((item) => [item.title, item.url, item.fileName]), [["Vídeo", "https://exemplo.com/", null], ["Slides", null, "aula.pdf"]]);
+    assert.deepEqual([await open(file.id), await open(otherFile.id), await open(shown.materials[0].id), await open(file.id, {})], [200, 404, 404, 401]);
+
+    for (const [status, code] of [["pending", 404], ["canceled", 404], ["finished", 200]]) {
+      await call("PATCH", `matriculas/${ana.id}`, { status });
+      assert.equal(await open(file.id), code);
+      assert.equal((await area()).materials.length, code === 200 ? 2 : 0);
+    }
   });
 
   test("consultas a códigos inexistentes são limitadas", async () => {
