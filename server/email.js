@@ -1,6 +1,6 @@
 import { longDate } from "./rules.js";
 
-const escapeHtml = (text) =>
+export const escapeHtml = (text) =>
   String(text).replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
 
 /** Shared look of the messages; `body` is already escaped HTML. */

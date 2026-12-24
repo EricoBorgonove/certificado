@@ -3,7 +3,7 @@ import { Navigate } from "react-router-dom";
 import { Badge, Button, EmptyState, Notice, PageTemplate, Panel } from "@borgonove/ui";
 import ProfileForm from "../ProfileForm";
 import { studentApi } from "../studentApi";
-import { formatDate, formatSize, linkedinUrl, useText, useTitle } from "../text";
+import { formatDate, formatSize, linkedinUrl, useText, useTitle, whatsappUrl } from "../text";
 
 /** Materials and attendance: only who is enrolled or finished gets here. */
 function Classroom({ item }) {
@@ -57,7 +57,7 @@ function CourseCard({ item }) {
         <p className="ui-muted">
           {formatDate(item.date, language)}, {item.place}. {item.hours} {item.hours === 1 ? t.hour : t.hoursUnit}.
         </p>
-        {item.status === "pending" && <p className="mt-2">{t.pendingText}</p>}
+        {item.status === "pending" && <p className="mt-2">{t.pendingText} {t.doubts} <a className="underline" href={whatsappUrl(item.course)} target="_blank" rel="noreferrer">WhatsApp (92) 98255-3114</a>.</p>}
       </header>
       {(item.status === "enrolled" || item.status === "finished") && <Classroom item={item} />}
       {item.status === "finished" && <h3 className="font-semibold">{t.certificate}</h3>}
@@ -132,7 +132,8 @@ export default function Aluno() {
     >
       {signOutFailed && <Notice tone="error">{t.errorText}</Notice>}
       {saved && <Notice>{t.profileSaved}</Notice>}
-      {area.complete && !area.approved && <Notice>{t.waitingApproval}</Notice>}
+      {/* Who signed up for a course reads about the payment there. */}
+      {area.complete && !area.approved && area.courses.length === 0 && <Notice>{t.waitingApproval}</Notice>}
       {(!area.complete || editing) && (
         <Panel title={area.complete ? t.myData : t.completeTitle}>
           {!area.complete && <p className="ui-muted">{t.completeText}</p>}

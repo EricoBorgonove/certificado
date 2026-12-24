@@ -4,6 +4,7 @@ import { Button, Dialog, Field, Notice, PageTemplate, Panel, Select, Table, Tabl
 import CourseForm from "./CourseForm";
 import Materials from "./Materials";
 import RollCall from "./RollCall";
+import SignupSettings from "./SignupSettings";
 import { signatureFromPhoto } from "./signature";
 import { STATUS_OPTIONS } from "./status";
 import { formatDate, useTitle } from "../text";
@@ -163,6 +164,8 @@ export default function AdminCurso() {
       }
     >
       <div className="sticky top-28 z-10 empty:hidden">{notice && <div className="rounded-[10px] bg-slate-950"><Notice tone={notice.tone}>{notice.text}</Notice></div>}</div>
+
+      <SignupSettings key={`signup-${course.id}`} course={course} publicUrl={publicUrl} busy={busy} run={run} setNotice={setNotice} />
 
       <Panel title="Alunos do curso">
         <div className="ui-field max-w-xs">

@@ -39,7 +39,7 @@ export default function Senha() {
         <Field label={t.repeatPassword} type="password" value={repeated} onChange={(event) => setRepeated(event.target.value)} autoComplete="new-password" />
         <div className="ui-actions">
           <Button type="submit" disabled={busy}>{t.savePassword}</Button>
-          <Button to="/entrar" variant="secondary">{t.backToLogin}</Button>
+          <Button to={state?.signupPage ?? "/entrar"} variant="secondary">{state?.signupPage ? t.backToEnroll : t.backToLogin}</Button>
         </div>
       </Panel>
     </PageTemplate>

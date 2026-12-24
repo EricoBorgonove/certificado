@@ -12,10 +12,10 @@ import { renderCertificate } from "./pdf.js";
 import { createStudentSessions, registerStudentPassword } from "./studentAuth.js";
 import { MATERIAL_MAX_BYTES } from "../shared/materials.js";
 import { isProfileComplete, PROFILE_FIELDS } from "../shared/profile.js";
-import { buildApprovalEmail, buildCertificateEmail } from "./email.js";
+import { buildApprovalEmail, buildCertificateEmail, escapeHtml } from "./email.js";
 import { normalizeFile, normalizeLink, sendMaterial } from "./materials.js";
 import { normalizeProfile } from "./profile.js";
-import { CertificateError, createCode, isValidDate, normalizeCode, normalizeCourse, normalizeEmail, normalizeName, normalizeStatus, parseId, parseSignature, parseStudentLine } from "./rules.js";
+import { CertificateError, createCode, isValidDate, longDate, normalizeCode, normalizeCourse, normalizeEmail, normalizeName, normalizeSignup, normalizeStatus, parseId, parseSignature, parseStudentLine } from "./rules.js";
 
 const MAX_NAMES = 300;
 // Who is in the roll call and can open the materials.
@@ -35,6 +35,16 @@ function classesFrom(attendance) {
     if (present) days.get(date).push(id);
   }
   return [...days].map(([date, present]) => ({ date, present }));
+}
+
+/** index.html with the course in the title and in the description. */
+function signupHtml(html, course) {
+  const title = escapeHtml(`${course.name} | Borgonove Tech`);
+  const description = escapeHtml(`Inscrições abertas, vagas limitadas. ${longDate(course.event_date)}, ${course.schedule}. ${course.address}. ${course.price}.`);
+  return html
+    .replace(/<title>[^<]*/, () => `<title>${title}`)
+    .replace(/(<meta property="og:title" content=")[^"]*/, (match, start) => start + title)
+    .replace(/(<meta (?:name|property)="(?:og:)?description" content=")[^"]*/g, (match, start) => start + description);
 }
 
 /**
@@ -143,6 +153,35 @@ export async function buildCertificatesApp({
     return sendPdf(reply, pdf, `certificado-${participant.code}.pdf`);
   });
 
+  // --- Sign-up page of a course
+  /** The course, or null when its sign-up is closed or its date has passed. */
+  async function findOpenCourse(value) {
+    const id = parseId(value);
+    const course = id ? await repository.findSignupCourse(id) : null;
+    return course?.signup_open && course.event_date >= dbNow().slice(0, 10) ? course : null;
+  }
+
+  app.get("/api/inscricao/:id", async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const course = await findOpenCourse(request.params.id);
+    if (!course) throw new CertificateError("INSCRICAO_FECHADA", 404);
+    return {
+      ok: true,
+      course: {
+        id: course.id,
+        name: course.name,
+        date: course.event_date,
+        hours: course.hours,
+        schedule: course.schedule,
+        address: course.address,
+        price: course.price,
+        note: course.signup_note,
+        content: course.content,
+        instructor: course.instructor_name,
+      },
+    };
+  });
+
   // --- Login, student area and admin
   await app.register(async (scope) => {
     const students = createStudentSessions({ repository, production, now });
@@ -164,6 +203,7 @@ export async function buildCertificatesApp({
       mail,
       allowedOrigins,
       now,
+      findOpenCourse,
       logError,
       ...student,
     });
@@ -184,6 +224,7 @@ export async function buildCertificatesApp({
       }
       const describe = async (item) => ({
         id: item.id,
+        courseId: item.course_id,
         status: item.status,
         course: item.course,
         date: item.event_date,
@@ -240,6 +281,17 @@ export async function buildCertificatesApp({
       }
       await repository.updateProfile(current.id, profile);
       if (!current.accepted_at) await repository.setAccepted(current.id, dbNow());
+      return { ok: true };
+    });
+
+    /** Pre-enrolls who is already logged in. */
+    scope.post("/api/aluno/inscricao", async (request, reply) => {
+      if (!isAllowedOrigin(request.headers, { allowedOrigins })) return fail(reply, 403, "ORIGEM_INVALIDA");
+      const current = await students.read(request);
+      if (!current) return fail(reply, 401, "NAO_AUTENTICADO");
+      const course = await findOpenCourse(request.body?.courseId);
+      if (!course) throw new CertificateError("INSCRICAO_FECHADA", 409);
+      await repository.preEnroll(course.id, current.id);
       return { ok: true };
     });
 
@@ -334,6 +386,12 @@ export async function buildCertificatesApp({
       routes.put("/cursos/:id", async (request) => {
         const course = await courseOf(request);
         await repository.updateCourse(course.id, normalizeCourse(request.body));
+        return details(course.id);
+      });
+
+      routes.put("/cursos/:id/inscricao", async (request) => {
+        const course = await courseOf(request);
+        await repository.updateSignup(course.id, normalizeSignup(request.body));
         return details(course.id);
       });
 
@@ -521,6 +579,8 @@ export async function buildCertificatesApp({
         const status = normalizeStatus(request.body?.status);
         if (participant.code && status !== "finished") throw new CertificateError("JA_EMITIDO", 409);
         await repository.setStatus(participant.id, status);
+        // Confirming who signed up alone is also approving them.
+        if (IN_CLASS.has(status)) await repository.approveStudent(participant.student_id);
         return details(participant.course_id);
       });
 
@@ -617,6 +677,19 @@ export async function buildCertificatesApp({
 
   const sendPage = (reply) => reply.sendFile("index.html");
   app.get("/", async (request, reply) => sendPage(reply));
+
+  /** The page of a course, with its own title in the preview that WhatsApp shows of the link. */
+  const indexHtml = fs.readFileSync(path.join(distDir, "index.html"), "utf8");
+  app.get("/inscricao/:id", async (request, reply) => {
+    const course = await findOpenCourse(request.params.id).catch((error) => {
+      logError(request, error, "Falha ao ler o curso da inscrição");
+      return null;
+    });
+    reply.header("Cache-Control", "no-cache");
+    if (!course) return sendPage(reply.header("X-Robots-Tag", "noindex"));
+    return reply.type("text/html; charset=utf-8").send(signupHtml(indexHtml, course));
+  });
+
   app.setNotFoundHandler(async (request, reply) => {
     const { pathname } = new URL(request.url, "http://localhost");
     const wantsPage = (request.method === "GET" || request.method === "HEAD") && !path.extname(pathname);

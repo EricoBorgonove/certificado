@@ -37,12 +37,26 @@ const STUDENT_COLUMNS = {
   food_restriction: "VARCHAR(200) NULL",
 };
 
-async function addStudentColumns(pool) {
-  const [columns] = await pool.query("SHOW COLUMNS FROM cert_students");
+// The sign-up page of a course.
+const COURSE_SIGNUP_COLUMNS = {
+  signup_open: "TINYINT(1) NOT NULL DEFAULT 0",
+  schedule: "VARCHAR(160) NOT NULL DEFAULT ''",
+  address: "VARCHAR(200) NOT NULL DEFAULT ''",
+  price: "VARCHAR(120) NOT NULL DEFAULT ''",
+  signup_note: "VARCHAR(300) NOT NULL DEFAULT ''",
+};
+
+const TOKEN_COLUMNS = {
+  // The course chosen on the sign-up page: whoever uses the code enters it.
+  course_id: "INT UNSIGNED NULL",
+};
+
+async function addColumns(pool, table, wanted) {
+  const [columns] = await pool.query(`SHOW COLUMNS FROM ${table}`);
   const existing = new Set(columns.map((column) => column.Field));
-  const missing = Object.entries(STUDENT_COLUMNS).filter(([name]) => !existing.has(name));
+  const missing = Object.entries(wanted).filter(([name]) => !existing.has(name));
   if (missing.length === 0) return;
-  await pool.query(`ALTER TABLE cert_students ${missing.map(([name, type]) => `ADD COLUMN ${name} ${type}`).join(", ")}`);
+  await pool.query(`ALTER TABLE ${table} ${missing.map(([name, type]) => `ADD COLUMN ${name} ${type}`).join(", ")}`);
 }
 
 /**
@@ -52,7 +66,9 @@ async function addStudentColumns(pool) {
  */
 export async function migrateCertificates(pool) {
   for (const statement of schemaStatements()) await pool.query(statement);
-  await addStudentColumns(pool);
+  await addColumns(pool, "cert_students", STUDENT_COLUMNS);
+  await addColumns(pool, "cert_courses", COURSE_SIGNUP_COLUMNS);
+  await addColumns(pool, "cert_password_tokens", TOKEN_COLUMNS);
 
   const [columns] = await pool.query("SHOW COLUMNS FROM cert_participants");
   const names = new Set(columns.map((column) => column.Field));
@@ -120,7 +136,8 @@ export const COURSE_FIELDS = [
   "code_prefix",
 ];
 
-const COURSE_COLUMNS = `c.id, ${COURSE_FIELDS.map((field) => `c.${field}`).join(", ")}`;
+const SIGNUP_FIELDS = Object.keys(COURSE_SIGNUP_COLUMNS);
+const COURSE_COLUMNS = `c.id, ${[...COURSE_FIELDS, ...SIGNUP_FIELDS].map((field) => `c.${field}`).join(", ")}`;
 // Size of each stored part of a file.
 const CHUNK_BYTES = 512 * 1024;
 const MATERIAL = "SELECT id, course_id, title, url, file_name, file_size, created_at FROM cert_materials";
@@ -154,6 +171,19 @@ export function createCertificateRepository(pool) {
     async findCourse(id) {
       const [course] = await rows(`SELECT ${COURSE_COLUMNS}, c.signature FROM cert_courses c WHERE c.id = ?`, [id]);
       return course ?? null;
+    },
+
+    /** For the public page: without the signature. */
+    async findSignupCourse(id) {
+      const [course] = await rows(`SELECT ${COURSE_COLUMNS} FROM cert_courses c WHERE c.id = ?`, [id]);
+      return course ?? null;
+    },
+
+    async updateSignup(id, signup) {
+      await rows(`UPDATE cert_courses SET ${SIGNUP_FIELDS.map((field) => `${field} = ?`).join(", ")} WHERE id = ?`, [
+        ...SIGNUP_FIELDS.map((field) => signup[field]),
+        id,
+      ]);
     },
 
     async insertCourse(course) {
@@ -191,6 +221,16 @@ export function createCertificateRepository(pool) {
 
     async insertParticipant(courseId, studentId, status) {
       await rows("INSERT INTO cert_participants (course_id, student_id, status) VALUES (?, ?, ?)", [courseId, studentId, status]);
+    },
+
+    /** Pre-enrolls who signed up alone. Whoever is already in the course stays as they are. */
+    async preEnroll(courseId, studentId) {
+      await rows(
+        `INSERT INTO cert_participants (course_id, student_id, status)
+        SELECT c.id, ?, 'pending' FROM cert_courses c
+        WHERE c.id = ? AND NOT EXISTS (SELECT 1 FROM cert_participants p WHERE p.course_id = ? AND p.student_id = ?)`,
+        [studentId, courseId, courseId, studentId],
+      );
     },
 
     async setStatus(id, status) {
@@ -376,23 +416,24 @@ export function createCertificateRepository(pool) {
       );
     },
 
-    async savePasswordToken({ tokenHash, studentId, expiresAtMs }) {
-      await rows("INSERT INTO cert_password_tokens (token_hash, student_id, expires_at_ms) VALUES (?, ?, ?)", [
+    async savePasswordToken({ tokenHash, studentId, courseId = null, expiresAtMs }) {
+      await rows("INSERT INTO cert_password_tokens (token_hash, student_id, course_id, expires_at_ms) VALUES (?, ?, ?, ?)", [
         tokenHash,
         studentId,
+        courseId,
         expiresAtMs,
       ]);
     },
 
-    /** Uses up the link: only the request that deletes it gets the student. */
+    /** Uses up the link: only the request that deletes it gets the student and the course, if any. */
     async takePasswordToken(tokenHash, nowMs) {
-      const [token] = await rows("SELECT student_id FROM cert_password_tokens WHERE token_hash = ? AND expires_at_ms > ?", [
+      const [token] = await rows("SELECT student_id, course_id FROM cert_password_tokens WHERE token_hash = ? AND expires_at_ms > ?", [
         tokenHash,
         nowMs,
       ]);
       if (!token) return null;
       const result = await rows("DELETE FROM cert_password_tokens WHERE token_hash = ?", [tokenHash]);
-      return result.affectedRows > 0 ? token.student_id : null;
+      return result.affectedRows > 0 ? { studentId: token.student_id, courseId: token.course_id } : null;
     },
 
     async createStudentSession({ idHash, studentId, expiresAtMs }) {

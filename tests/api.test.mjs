@@ -409,6 +409,64 @@ describe("API", () => {
     assert.equal((await call("GET", "alunos")).json().students[0].approval, "approved");
   });
 
+  const SIGNUP = { signup_open: true, schedule: "das 8h às 17h", address: "Rua Um, 10", price: "R$ 250", signup_note: "" };
+
+  test("inscrição: só com o curso aberto e antes da data passar", async () => {
+    const { course } = await courseWith(["Ana Souza"]);
+    const page = async () => (await app.inject(`/api/inscricao/${course.id}`)).json();
+    const configure = (data) => call("PUT", `cursos/${course.id}/inscricao`, { ...SIGNUP, ...data });
+    assert.equal((await page()).error, "INSCRICAO_FECHADA");
+    assert.equal((await configure({ price: " " })).json().field, "price");
+    assert.equal((await configure({ price: "", signup_open: false })).statusCode, 200);
+    assert.equal((await page()).error, "INSCRICAO_FECHADA");
+    assert.equal((await configure({})).json().course.signup_open, 1);
+    const shown = (await page()).course;
+    assert.deepEqual([shown.name, shown.schedule, shown.address, shown.price], [COURSE.name, SIGNUP.schedule, SIGNUP.address, SIGNUP.price]);
+    assert.ok(!JSON.stringify(shown).includes("Ana"));
+
+    // Editing the course keeps the sign-up as it is.
+    await call("PUT", `cursos/${course.id}`, COURSE);
+    assert.equal((await page()).ok, true);
+    clock += 24 * 60 * 60 * 1000;
+    assert.equal((await page()).error, "INSCRICAO_FECHADA");
+    assert.equal((await student("POST", "/cadastro/novo", { name: "Bia Reis", email: "bia@exemplo.com", courseId: course.id })).json().error, "INSCRICAO_FECHADA");
+    assert.equal((await call("PUT", `cursos/${course.id}/inscricao`, SIGNUP, { cookie: "" })).statusCode, 401);
+  });
+
+  test("inscrição: pré-matricula quem confirma o e-mail, uma vez, e matricular aprova o cadastro", async () => {
+    const { course } = await courseWith(["Ana Souza"]);
+    await call("PUT", `cursos/${course.id}/inscricao`, SIGNUP);
+    const people = async () => (await call("GET", `cursos/${course.id}`)).json().participants;
+    const signup = async (name, email) => {
+      assert.deepEqual((await student("POST", "/cadastro/novo", { name, email, courseId: course.id })).json(), { ok: true });
+      await new Promise((resolve) => setImmediate(resolve));
+      return mailer.sent.at(-1).text.match(/Código: (\S+)/)[1];
+    };
+    const code = await signup("Bia Reis", "bia@exemplo.com");
+    assert.equal((await people()).length, 1);
+    const bia = { cookie: cookieOf(await student("POST", "/senha", { code, password: "senha-da-bia" })) };
+    let area = (await student("GET", "", undefined, bia)).json();
+    assert.deepEqual([area.approved, area.courses.map((item) => [item.courseId, item.status])], [false, [[course.id, "pending"]]]);
+
+    // Again, by the page with the session and by a new code: still one enrollment, with its status.
+    assert.equal((await student("POST", "/inscricao", { courseId: course.id }, bia)).json().ok, true);
+    const enrollment = (await people()).find((person) => person.email === "bia@exemplo.com");
+    await call("PATCH", `matriculas/${enrollment.id}`, { status: "enrolled" });
+    const again = { cookie: cookieOf(await student("POST", "/senha", { code: await signup("Outro Nome", "bia@exemplo.com"), password: "senha-nova-1" })) };
+    area = (await student("GET", "", undefined, again)).json();
+    assert.deepEqual([area.approved, area.student.name, area.courses.map((item) => item.status)], [true, "Bia Reis", ["enrolled"]]);
+    assert.equal((await people()).length, 2);
+
+    assert.equal((await student("POST", "/inscricao", { courseId: course.id })).statusCode, 401);
+    assert.equal((await student("POST", "/inscricao", { courseId: course.id }, { ...again, origin: "https://outro.com" })).statusCode, 403);
+    // Closed after the code was sent: the account is created, without the enrollment.
+    const late = await signup("Caio Dias", "caio@exemplo.com");
+    await call("PUT", `cursos/${course.id}/inscricao`, { ...SIGNUP, signup_open: false });
+    const caio = { cookie: cookieOf(await student("POST", "/senha", { code: late, password: "senha-do-caio" })) };
+    assert.deepEqual((await student("GET", "", undefined, caio)).json().courses, []);
+    assert.equal((await student("POST", "/inscricao", { courseId: course.id }, caio)).json().error, "INSCRICAO_FECHADA");
+  });
+
   test("chamada: só matriculados, um registro por dia, e finaliza quem foi a todas as aulas", async () => {
     const { course, participants } = await courseWith(["Ana Souza", "Bruno Lima", "Carla Dias", "Davi Reis"]);
     const [ana, bruno, carla, davi] = participants.map((person) => person.id);
