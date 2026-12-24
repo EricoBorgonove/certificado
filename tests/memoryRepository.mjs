@@ -30,8 +30,14 @@ export function createMemoryCertificates() {
       return copy(courses.find((course) => course.id === id));
     },
     async insertCourse(course) {
-      courses.push({ id: nextId, signature: null, ...course });
+      courses.push({ id: nextId, signature: null, signup_open: 0, schedule: "", address: "", price: "", signup_note: "", ...course });
       return nextId++;
+    },
+    async findSignupCourse(id) {
+      return this.findCourse(id);
+    },
+    async updateSignup(id, signup) {
+      await this.updateCourse(id, signup);
     },
     async updateCourse(id, course) {
       Object.assign(courses.find((item) => item.id === id), course);
@@ -53,6 +59,10 @@ export function createMemoryCertificates() {
     },
     async insertParticipant(courseId, studentId, status) {
       participants.push({ id: nextId++, course_id: courseId, student_id: studentId, status, code: null, issued_at: null, revoked_at: null, emailed_at: null });
+    },
+    async preEnroll(courseId, studentId) {
+      if (participants.some((item) => item.course_id === courseId && item.student_id === studentId)) return;
+      await this.insertParticipant(courseId, studentId, "pending");
     },
     async setStatus(id, status) {
       participant(id).status = status;
@@ -161,14 +171,14 @@ export function createMemoryCertificates() {
           return { ...item, course: course.name, event_date: course.event_date, place: course.place, hours: course.hours };
         });
     },
-    async savePasswordToken({ tokenHash, studentId, expiresAtMs }) {
-      passwordTokens.set(tokenHash, { studentId, expiresAtMs });
+    async savePasswordToken({ tokenHash, studentId, courseId = null, expiresAtMs }) {
+      passwordTokens.set(tokenHash, { studentId, courseId, expiresAtMs });
     },
     async takePasswordToken(tokenHash, nowMs) {
       const token = passwordTokens.get(tokenHash);
       if (!token || token.expiresAtMs <= nowMs) return null;
       passwordTokens.delete(tokenHash);
-      return token.studentId;
+      return { studentId: token.studentId, courseId: token.courseId };
     },
     async createStudentSession({ idHash, studentId, expiresAtMs }) {
       studentSessions.set(idHash, { studentId, expiresAtMs });
