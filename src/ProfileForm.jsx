@@ -36,6 +36,9 @@ export default function ProfileForm({ student = {}, forAdmin = false, nameLocked
     if (!result.ok) form.elements.namedItem(result.field ?? "")?.focus?.();
   }
 
+  // The student types the CPF once; after that only the admin changes it.
+  const cpfLocked = !forAdmin && Boolean(student.cpf);
+  const hintOf = (key, hint) => (key === "cpf" && !forAdmin ? (cpfLocked ? t.cpfLocked : t.cpfOnce) : hint?.[language]);
   const optional = (label, required) => (required || forAdmin ? label : `${label} ${t.optional}`);
 
   return (
@@ -49,13 +52,14 @@ export default function ProfileForm({ student = {}, forAdmin = false, nameLocked
             key={key}
             name={key}
             label={optional(label[language], required)}
-            hint={hint?.[language]}
+            hint={hintOf(key, hint)}
             error={errorOf(key)}
             type={type}
             inputMode={inputMode}
             // The browser would offer the admin's own data.
             autoComplete={forAdmin ? "off" : autoComplete}
             maxLength={maxLength}
+            disabled={key === "cpf" && cpfLocked}
             value={values[key]}
             onChange={change(key)}
           />

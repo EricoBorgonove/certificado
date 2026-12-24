@@ -265,13 +265,14 @@ export async function buildCertificatesApp({
       return sendMaterial(reply, material, repository.readFile(material.id));
     });
 
-    /** The student's own data. The e-mail, which is the login, is changed by the admin. */
+    /** The student's own data. Once saved, the CPF is changed only by the admin. */
     scope.put("/api/aluno/cadastro", async (request, reply) => {
       if (!isAllowedOrigin(request.headers, { allowedOrigins })) return fail(reply, 403, "ORIGEM_INVALIDA");
       const current = await students.read(request);
       if (!current) return fail(reply, 401, "NAO_AUTENTICADO");
       const profile = normalizeProfile(request.body, { today: dbNow().slice(0, 10), complete: true });
       const name = normalizeName(request.body?.name);
+      if (current.cpf && profile.cpf !== current.cpf) throw new CertificateError("CPF_BLOQUEADO", 409, "cpf");
       if (!current.accepted_at && request.body?.accepted !== true) throw new CertificateError("ACEITE_OBRIGATORIO", 400, "accepted");
       if (name !== current.name) {
         // The name is printed on the certificates already issued.

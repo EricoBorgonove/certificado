@@ -402,6 +402,20 @@ describe("API", () => {
     for (const value of [PROFILE.cpf, PROFILE.phone, PROFILE.birth_date, "exemplo.com", "Centro"]) assert.ok(!shown.includes(value));
   });
 
+  test("o aluno informa o CPF uma vez; depois, só o painel altera", async () => {
+    const { participants } = await courseWith(["Ana Souza; ana@exemplo.com"]);
+    const cookie = await createPassword("ana@exemplo.com");
+    const save = async (cpf) => (await student("PUT", "/cadastro", { ...PROFILE, name: "Ana Souza", accepted: true, cpf }, { cookie })).json();
+    assert.equal((await save("123.456.789-09")).ok, true);
+    const refused = await save("111.444.777-35");
+    assert.deepEqual([refused.error, refused.field], ["CPF_BLOQUEADO", "cpf"]);
+    assert.equal((await save("12345678909")).ok, true);
+    const url = `alunos/${participants[0].student_id}`;
+    await call("PUT", url, { ...PROFILE, name: "Ana Souza", email: "ana@exemplo.com", cpf: "111.444.777-35" });
+    assert.equal((await call("GET", url)).json().student.cpf, "11144477735");
+    assert.equal((await save("12345678909")).error, "CPF_BLOQUEADO");
+  });
+
   test("matricular quem se cadastrou sozinho também aprova", async () => {
     await student("POST", "/cadastro/novo", { name: "Ana Souza", email: "ana@exemplo.com" });
     await new Promise((resolve) => setImmediate(resolve));
