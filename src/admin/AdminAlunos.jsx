@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { Badge, Button, Dialog, EmptyState, Field, Notice, PageTemplate, Panel, Table, TableContainer } from "@borgonove/ui";
+import { Badge, Button, Dialog, EmptyState, Field, Notice, PageTemplate, Panel, Table, TableContainer, Toast } from "@borgonove/ui";
 import { useTitle } from "../text";
 import { STATUS } from "./status";
 import { useCertificatesApi } from "./useCertificatesApi";
@@ -12,6 +12,7 @@ export default function AdminAlunos() {
   const [data, setData] = useState(null);
   const { state } = useLocation();
   const [notice, setNotice] = useState(state?.notice ?? null);
+  const [loadError, setLoadError] = useState("");
   const [search, setSearch] = useState("");
   const [removing, setRemoving] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -22,7 +23,7 @@ export default function AdminAlunos() {
     api("alunos").then((result) => {
       if (!active) return;
       if (result.ok) setData(result.data);
-      else setNotice({ tone: "error", text: result.message });
+      else setLoadError(result.message);
     });
     return () => {
       active = false;
@@ -48,9 +49,10 @@ export default function AdminAlunos() {
       description="O cadastro de cada aluno. A matrícula em um curso é feita na página do curso."
       actions={<Button to="/admin/alunos/novo">Novo aluno</Button>}
     >
-      {notice && <Notice tone={notice.tone}>{notice.text}</Notice>}
+      <Toast notice={notice} onClose={() => setNotice(null)} />
       {waiting > 0 && <Notice>{waiting === 1 ? "1 cadastro aguarda" : `${waiting} cadastros aguardam`} a sua aprovação.</Notice>}
-      {!data && !notice && <p role="status">Carregando os alunos…</p>}
+      {loadError && <Notice tone="error">{loadError}</Notice>}
+      {!data && !loadError && <p role="status">Carregando os alunos…</p>}
       {data?.students.length === 0 && <EmptyState title="Nenhum aluno cadastrado" description="Cadastre aqui ou cole a lista da turma na página do curso." />}
       {data?.students.length > 0 && (
         <Panel>

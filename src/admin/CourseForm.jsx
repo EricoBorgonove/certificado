@@ -1,5 +1,5 @@
 import { useId, useState } from "react";
-import { Button, Field, Notice, Textarea } from "@borgonove/ui";
+import { Button, Field, Textarea, Toast } from "@borgonove/ui";
 import CourseDays from "./CourseDays";
 
 const EMPTY = {
@@ -88,7 +88,7 @@ export default function CourseForm({ course, days, onSave, submitLabel }) {
         <Textarea id={contentId} rows={3} maxLength={600} value={form.content} onChange={change("content")} aria-describedby={`${contentId}-help`} />
         <p id={`${contentId}-help`} className="ui-muted">Aparece no certificado depois de “Conteúdo:”. Em branco, a linha não é impressa.</p>
       </div>
-      {status && <Notice tone={status.tone}>{status.text}</Notice>}
+      <Toast notice={status} onClose={() => setStatus(null)} />
       <Button type="submit" disabled={saving} className="w-fit">{saving ? "Salvando…" : submitLabel}</Button>
     </form>
   );

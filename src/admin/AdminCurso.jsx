@@ -1,6 +1,6 @@
 import { useEffect, useId, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { Button, Dialog, Field, Notice, PageTemplate, Panel, Select, Table, TableContainer, Textarea } from "@borgonove/ui";
+import { Button, Dialog, Field, Notice, PageTemplate, Panel, Select, Table, TableContainer, Textarea, Toast } from "@borgonove/ui";
 import CourseForm from "./CourseForm";
 import Materials from "./Materials";
 import RollCall from "./RollCall";
@@ -74,6 +74,13 @@ export default function AdminCurso() {
   const notEnrolled = students.filter((student) => !participants.some((person) => person.student_id === student.id));
   const presences = (person) => classes.filter((day) => day.present.includes(person.id)).length;
 
+  /** The form shows its own result, so the message of run() would repeat it. */
+  async function saveCourse(form) {
+    const result = await run(`cursos/${course.id}`, { method: "PUT", body: form });
+    setNotice(null);
+    return result;
+  }
+
   async function enroll(event) {
     event.preventDefault();
     const result = await run(`cursos/${course.id}/matriculas`, { method: "POST", body: { studentId: Number(chosen), status: newStatus } }, () => "Aluno incluído no curso.");
@@ -92,7 +99,7 @@ export default function AdminCurso() {
     setBusy(true);
     let sent = 0;
     for (const person of toInvite) {
-      setNotice({ text: `${summary} Enviando convite ${sent + 1} de ${toInvite.length}…` });
+      setNotice({ text: `${summary} Enviando convite ${sent + 1} de ${toInvite.length}…`, pending: true });
       const invited = await api(`alunos/${person.student_id}/convite`, { method: "POST" });
       if (!invited.ok) {
         setNotice({ tone: "error", text: `${summary} ${sent} de ${toInvite.length} convites enviados. Parou em ${person.name}: ${invited.message} Reenvie pelo cadastro de alunos.` });
@@ -123,7 +130,7 @@ export default function AdminCurso() {
     setBusy(true);
     let sent = 0;
     for (const person of toEmail) {
-      setNotice({ text: `Enviando ${sent + 1} de ${toEmail.length}…` });
+      setNotice({ text: `Enviando ${sent + 1} de ${toEmail.length}…`, pending: true });
       const result = await api(`matriculas/${person.id}/enviar`, { method: "POST" });
       if (!result.ok) {
         setNotice({ tone: "error", text: `${sent} de ${toEmail.length} enviados. Parou em ${person.name}: ${result.message}` });
@@ -163,7 +170,7 @@ export default function AdminCurso() {
         </a>
       }
     >
-      <div className="sticky top-28 z-10 empty:hidden">{notice && <div className="rounded-[10px] bg-slate-950"><Notice tone={notice.tone}>{notice.text}</Notice></div>}</div>
+      <Toast notice={notice} onClose={() => setNotice(null)} />
 
       <SignupSettings key={`signup-${course.id}`} course={course} days={days} publicUrl={publicUrl} busy={busy} run={run} setNotice={setNotice} />
 
@@ -311,7 +318,7 @@ export default function AdminCurso() {
 
       <Panel title="Dados do curso">
         <p className="ui-muted">Uma correção aqui vale também para os certificados já emitidos.</p>
-        <CourseForm key={course.id} course={course} days={days} submitLabel="Salvar dados" onSave={(form) => run(`cursos/${course.id}`, { method: "PUT", body: form })} />
+        <CourseForm key={course.id} course={course} days={days} submitLabel="Salvar dados" onSave={saveCourse} />
       </Panel>
 
       {sendingAll && (
