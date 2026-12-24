@@ -172,7 +172,17 @@ export async function buildCertificatesApp({
     scope.get("/api/aluno", async (request) => {
       const current = await students.read(request);
       if (!current) return { ok: true, authenticated: false };
-      const courses = (await repository.listStudentCourses(current.id)).map((item) => ({
+      /** Own attendance and materials: only for who is, or was, in the class. */
+      async function classroomOf(item) {
+        if (!IN_CLASS.has(item.status)) return { classes: [], materials: [] };
+        const classes = classesFrom(await repository.listAttendance(item.course_id));
+        const materials = await repository.listMaterials(item.course_id);
+        return {
+          classes: classes.map(({ date, present }) => ({ date, present: present.includes(item.id) })),
+          materials: materials.map(({ id, title, url, file_name: fileName, file_size: fileSize }) => ({ id, title, url, fileName, fileSize })),
+        };
+      }
+      const describe = async (item) => ({
         id: item.id,
         status: item.status,
         course: item.course,
@@ -187,7 +197,9 @@ export async function buildCertificatesApp({
             url: validationUrl(item.code),
             linkedinOrganizationId,
           }),
-      }));
+        ...(await classroomOf(item)),
+      });
+      const courses = await Promise.all((await repository.listStudentCourses(current.id)).map(describe));
       return {
         ok: true,
         authenticated: true,
@@ -197,6 +209,19 @@ export async function buildCertificatesApp({
         student: profileOf(current),
         courses,
       };
+    });
+
+    /** A file of a course the student is, or was, in. For anyone else it does not exist. */
+    scope.get("/api/aluno/materiais/:id", async (request, reply) => {
+      const current = await students.read(request);
+      if (!current) return fail(reply, 401, "NAO_AUTENTICADO");
+      const id = parseId(request.params.id);
+      const material = id ? await repository.findMaterial(id) : null;
+      const allowed =
+        material?.file_name &&
+        (await repository.listStudentCourses(current.id)).some((item) => item.course_id === material.course_id && IN_CLASS.has(item.status));
+      if (!allowed) throw new CertificateError("MATERIAL_NAO_ENCONTRADO", 404);
+      return sendMaterial(reply, material, repository.readFile(material.id));
     });
 
     /** The student's own data. The e-mail, which is the login, is changed by the admin. */

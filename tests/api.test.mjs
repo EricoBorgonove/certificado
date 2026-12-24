@@ -448,6 +448,32 @@ describe("API", () => {
     assert.equal((await call("DELETE", `materiais/${materials[1].id}`)).json().materials.length, 1);
   });
 
+  test("o aluno vê a própria frequência e só abre materiais de curso em que está matriculado", async () => {
+    const { course, participants } = await courseWith(["Ana Souza; ana@exemplo.com", "Bruno Lima; bruno@exemplo.com"]);
+    const ana = participants.find((person) => person.name === "Ana Souza");
+    const bruno = participants.find((person) => person.name === "Bruno Lima");
+    await call("PUT", `cursos/${course.id}/chamada`, { date: "2027-01-07", present: [ana.id, bruno.id] });
+    await call("PUT", `cursos/${course.id}/chamada`, { date: "2027-01-08", present: [bruno.id] });
+    await call("POST", `cursos/${course.id}/links`, { title: "Vídeo", url: "https://exemplo.com/" });
+    const file = (await upload(course.id, "aula.pdf", "%PDF-1")).json().materials[1];
+    const { course: other } = (await call("POST", "cursos", { ...COURSE, name: "Outro curso" })).json();
+    const otherFile = (await upload(other.id, "aula.pdf", "%PDF-2")).json().materials[0];
+
+    const cookie = await createPassword("ana@exemplo.com");
+    const area = async () => (await student("GET", "", undefined, { cookie })).json().courses[0];
+    const open = async (id, headers = { cookie }) => (await student("GET", `/materiais/${id}`, undefined, headers)).statusCode;
+    const shown = await area();
+    assert.deepEqual(shown.classes, [{ date: "2027-01-07", present: true }, { date: "2027-01-08", present: false }]);
+    assert.deepEqual(shown.materials.map((item) => [item.title, item.url, item.fileName]), [["Vídeo", "https://exemplo.com/", null], ["Slides", null, "aula.pdf"]]);
+    assert.deepEqual([await open(file.id), await open(otherFile.id), await open(shown.materials[0].id), await open(file.id, {})], [200, 404, 404, 401]);
+
+    for (const [status, code] of [["pending", 404], ["canceled", 404], ["finished", 200]]) {
+      await call("PATCH", `matriculas/${ana.id}`, { status });
+      assert.equal(await open(file.id), code);
+      assert.equal((await area()).materials.length, code === 200 ? 2 : 0);
+    }
+  });
+
   test("consultas a códigos inexistentes são limitadas", async () => {
     for (let i = 0; i < 10; i += 1) {
       assert.equal((await app.inject("/api/certificados/IEC-2027-AAAAAA")).statusCode, 404);
