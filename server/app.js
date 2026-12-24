@@ -9,11 +9,23 @@ import { createRateLimiter } from "./rateLimit.js";
 import { fail, registerAdminAuth } from "./adminAuth.js";
 import { securityHeaders } from "./security.js";
 import { renderCertificate } from "./pdf.js";
-import { registerStudentAuth } from "./studentAuth.js";
+import { createStudentSessions, registerStudentPassword } from "./studentAuth.js";
 import { buildCertificateEmail } from "./email.js";
-import { CertificateError, createCode, normalizeCode, normalizeCourse, normalizeEmail, normalizeName, parseId, parseSignature, parseStudentLine } from "./rules.js";
+import { CertificateError, createCode, isValidDate, normalizeCode, normalizeCourse, normalizeEmail, normalizeName, normalizeStatus, parseId, parseSignature, parseStudentLine } from "./rules.js";
 
 const MAX_NAMES = 300;
+// Who is in the roll call.
+const IN_CLASS = new Set(["enrolled", "finished"]);
+
+/** [{ date, present: [enrollment ids] }], one per class day. */
+function classesFrom(attendance) {
+  const days = new Map();
+  for (const { class_date: date, participant_id: id, present } of attendance) {
+    if (!days.has(date)) days.set(date, []);
+    if (present) days.get(date).push(id);
+  }
+  return [...days].map(([date, present]) => ({ date, present }));
+}
 
 /**
  * HTTP server: public validation, PDF, the student area and the admin. The database and the
@@ -121,55 +133,52 @@ export async function buildCertificatesApp({
     return sendPdf(reply, pdf, `certificado-${participant.code}.pdf`);
   });
 
-  // --- Student area: the courses and certificates of who is logged in.
+  // --- Login, student area and admin
   await app.register(async (scope) => {
-    const { readEmail } = await registerStudentAuth(scope, {
+    const students = createStudentSessions({ repository, production, now });
+    const { guard } = await registerAdminAuth(scope, {
+      repository: authRepository,
+      findStudentByEmail: (email) => repository.findStudentByEmail(email),
+      students,
+      production,
+      allowedOrigins,
+      now,
+      logError,
+      ...admin,
+    });
+    const { invite } = registerStudentPassword(scope, {
       repository,
+      students,
+      publicUrl,
       mailer,
       mail,
-      production,
       allowedOrigins,
       now,
       logError,
       ...student,
     });
 
+    /** The courses and certificates of who is logged in. */
     scope.get("/api/aluno", async (request) => {
-      const email = await readEmail(request);
-      if (!email) return { ok: true, authenticated: false };
-      const today = dbNow().slice(0, 10);
-      const statusOf = (item) => {
-        if (item.revoked_at) return "revoked";
-        if (item.code) return "valid";
-        return item.event_date > today ? "upcoming" : "pending";
-      };
-      const courses = (await repository.listStudentCourses(email)).map((item) => {
-        const status = statusOf(item);
-        const course = {
-          id: item.id,
-          status,
-          name: item.name,
-          course: item.course,
-          date: item.event_date,
-          place: item.place,
-          hours: item.hours,
-        };
-        if (status !== "valid") return course;
-        return { ...course, code: item.code, issuedAt: item.issued_at.slice(0, 10), url: validationUrl(item.code), linkedinOrganizationId };
-      });
-      return { ok: true, authenticated: true, email, courses };
-    });
-  });
-
-  // --- Admin
-  await app.register(async (scope) => {
-    const { guard } = await registerAdminAuth(scope, {
-      repository: authRepository,
-      production,
-      allowedOrigins,
-      now,
-      logError,
-      ...admin,
+      const current = await students.read(request);
+      if (!current) return { ok: true, authenticated: false };
+      const courses = (await repository.listStudentCourses(current.id)).map((item) => ({
+        id: item.id,
+        status: item.status,
+        course: item.course,
+        date: item.event_date,
+        place: item.place,
+        hours: item.hours,
+        revoked: Boolean(item.revoked_at),
+        ...(item.code &&
+          !item.revoked_at && {
+            code: item.code,
+            issuedAt: item.issued_at.slice(0, 10),
+            url: validationUrl(item.code),
+            linkedinOrganizationId,
+          }),
+      }));
+      return { ok: true, authenticated: true, name: current.name, email: current.email, courses };
     });
 
     const protectedRoutes = async (routes) => {
@@ -186,15 +195,36 @@ export async function buildCertificatesApp({
       async function participantOf(request) {
         const id = parseId(request.params.id);
         const participant = id ? await repository.findParticipant(id) : null;
-        if (!participant) throw new CertificateError("ALUNO_NAO_ENCONTRADO", 404);
+        if (!participant) throw new CertificateError("MATRICULA_NAO_ENCONTRADA", 404);
         return participant;
       }
+      async function studentOf(id) {
+        const student = parseId(id) ? await repository.findStudent(parseId(id)) : null;
+        if (!student) throw new CertificateError("ALUNO_NAO_ENCONTRADO", 404);
+        return student;
+      }
+      /** Refuses an e-mail that belongs to another student. */
+      async function checkEmailFree(email, studentId) {
+        const owner = email ? await repository.findStudentByEmail(email) : null;
+        if (owner && owner.id !== studentId) throw new CertificateError("EMAIL_EM_USO", 409, "email");
+      }
+      async function saveStudent(student, { name, email }) {
+        await checkEmailFree(email, student.id);
+        await repository.updateStudent(student.id, { name, email });
+        if (student.email && student.email !== email) {
+          // The password was created by whoever reads the old address.
+          await repository.setStudentPassword(student.id, null);
+          await repository.clearStudentAccess(student.id);
+        }
+      }
+      const studentList = async () => ({ ok: true, students: await repository.listStudents(), emailEnabled: Boolean(mailer) });
       async function details(id) {
         const { signature, ...course } = await repository.findCourse(id);
         return {
           ok: true,
           course: { ...course, has_signature: Boolean(signature) },
           participants: await repository.listParticipants(id),
+          classes: classesFrom(await repository.listAttendance(id)),
           publicUrl,
           emailEnabled: Boolean(mailer),
         };
@@ -257,47 +287,117 @@ export async function buildCertificatesApp({
         const students = input.filter((line) => String(line ?? "").trim()).map(parseStudentLine);
         if (students.length === 0) throw new CertificateError("CAMPO_OBRIGATORIO", 400, "names");
         if (students.length > MAX_NAMES) throw new CertificateError("LISTA_LONGA", 400, "names");
+        const status = normalizeStatus(request.body?.status ?? "enrolled");
         // Pasting the same list again adds the new names and the e-mails that were missing.
-        const existing = await repository.listParticipants(course.id);
-        const known = new Map(existing.map((participant) => [participant.name.toLowerCase(), participant]));
-        for (const student of students) {
-          const key = student.name.toLowerCase();
-          const current = known.get(key);
-          if (!current) await repository.insertParticipant(course.id, student);
-          else if (current.id && !current.email && student.email) {
-            await repository.updateParticipant(current.id, { ...current, email: student.email });
+        for (const { name, email } of students) {
+          const enrolled = await repository.listParticipants(course.id);
+          const sameName = enrolled.find((person) => person.name.toLowerCase() === name.toLowerCase() && (!email || !person.email || person.email === email));
+          const owner = email ? await repository.findStudentByEmail(email) : null;
+          if (owner) {
+            if (!enrolled.some((person) => person.student_id === owner.id)) await repository.insertParticipant(course.id, owner.id, status);
+          } else if (sameName) {
+            if (email) await repository.updateStudent(sameName.student_id, { name: sameName.name, email });
+          } else {
+            await repository.insertParticipant(course.id, await repository.insertStudent({ name, email }), status);
           }
-          known.set(key, { ...current, email: current?.email || student.email });
         }
         return details(course.id);
       });
 
-      routes.patch("/alunos/:id", async (request) => {
-        const participant = await participantOf(request);
-        const attended = request.body?.attended ?? Boolean(participant.attended);
-        if (participant.code && !attended) throw new CertificateError("JA_EMITIDO", 409);
-        await repository.updateParticipant(participant.id, {
-          name: request.body?.name === undefined ? participant.name : normalizeName(request.body.name),
-          email: request.body?.email === undefined ? participant.email : normalizeEmail(request.body.email),
-          attended: Boolean(attended),
-        });
-        return details(participant.course_id);
+      /** Enrolls a student who is already registered. */
+      routes.post("/cursos/:id/matriculas", async (request) => {
+        const course = await courseOf(request);
+        const student = await studentOf(request.body?.studentId);
+        const status = normalizeStatus(request.body?.status ?? "enrolled");
+        const enrolled = await repository.listParticipants(course.id);
+        if (enrolled.some((person) => person.student_id === student.id)) throw new CertificateError("JA_MATRICULADO", 409);
+        await repository.insertParticipant(course.id, student.id, status);
+        return details(course.id);
+      });
+
+      /** Saves the roll call of one day, for everyone who is enrolled. */
+      routes.put("/cursos/:id/chamada", async (request) => {
+        const course = await courseOf(request);
+        const date = String(request.body?.date ?? "");
+        if (!isValidDate(date) || date > dbNow().slice(0, 10)) throw new CertificateError("DATA_CHAMADA_INVALIDA", 400, "date");
+        const present = new Set(Array.isArray(request.body?.present) ? request.body.present : []);
+        const entries = (await repository.listParticipants(course.id))
+          .filter((person) => IN_CLASS.has(person.status))
+          .map((person) => ({ participantId: person.id, present: present.has(person.id) }));
+        if (entries.length === 0) throw new CertificateError("SEM_MATRICULADOS", 409);
+        await repository.saveAttendance(date, entries);
+        return details(course.id);
+      });
+
+      routes.delete("/cursos/:id/chamada/:date", async (request) => {
+        const course = await courseOf(request);
+        if (!isValidDate(request.params.date)) throw new CertificateError("DATA_CHAMADA_INVALIDA", 400, "date");
+        await repository.deleteAttendance(course.id, request.params.date);
+        return details(course.id);
+      });
+
+      /** Finishes the enrollment of who was present on every class day. */
+      routes.post("/cursos/:id/finalizar", async (request) => {
+        const course = await courseOf(request);
+        const classes = classesFrom(await repository.listAttendance(course.id));
+        if (classes.length === 0) throw new CertificateError("SEM_CHAMADA", 409);
+        for (const person of await repository.listParticipants(course.id)) {
+          const always = classes.every((day) => day.present.includes(person.id));
+          if (person.status === "enrolled" && always) await repository.setStatus(person.id, "finished");
+        }
+        return details(course.id);
+      });
+
+      // Students
+      routes.get("/alunos", studentList);
+
+      routes.post("/alunos", async (request, reply) => {
+        const student = { name: normalizeName(request.body?.name), email: normalizeEmail(request.body?.email) };
+        await checkEmailFree(student.email);
+        await repository.insertStudent(student);
+        return reply.code(201).send(await studentList());
+      });
+
+      routes.put("/alunos/:id", async (request) => {
+        const student = await studentOf(request.params.id);
+        await saveStudent(student, { name: normalizeName(request.body?.name), email: normalizeEmail(request.body?.email) });
+        return studentList();
       });
 
       routes.delete("/alunos/:id", async (request) => {
+        const student = await studentOf(request.params.id);
+        if (!(await repository.deleteStudent(student.id))) throw new CertificateError("ALUNO_COM_CURSO", 409);
+        return studentList();
+      });
+
+      routes.post("/alunos/:id/convite", async (request) => {
+        await invite(request, await studentOf(request.params.id));
+        return studentList();
+      });
+
+      // Enrollments
+      routes.patch("/matriculas/:id", async (request) => {
+        const participant = await participantOf(request);
+        const status = normalizeStatus(request.body?.status);
+        if (participant.code && status !== "finished") throw new CertificateError("JA_EMITIDO", 409);
+        await repository.setStatus(participant.id, status);
+        return details(participant.course_id);
+      });
+
+      routes.delete("/matriculas/:id", async (request) => {
         const participant = await participantOf(request);
         if (!(await repository.deleteParticipant(participant.id))) throw new CertificateError("JA_EMITIDO", 409);
         return details(participant.course_id);
       });
 
-      routes.post("/alunos/:id/revogar", async (request) => {
+      routes.post("/matriculas/:id/revogar", async (request) => {
         const participant = await participantOf(request);
         if (!participant.code) throw new CertificateError("NAO_EMITIDO", 409);
         await repository.setRevoked(participant.id, request.body?.revoked === false ? null : dbNow());
         return details(participant.course_id);
       });
 
-      routes.post("/alunos/:id/enviar", async (request) => {
+      routes.post("/matriculas/:id/enviar", async (request) => {
         const participant = await participantOf(request);
         if (!participant.code) throw new CertificateError("NAO_EMITIDO", 409);
         if (participant.revoked_at) throw new CertificateError("REVOGADO", 409);
@@ -328,13 +428,13 @@ export async function buildCertificatesApp({
         return details(course.id);
       });
 
-      /** Issues for everyone who attended and has no certificate yet. */
+      /** Issues for everyone who finished and has no certificate yet. */
       routes.post("/cursos/:id/emitir", async (request) => {
         const course = await courseOf(request);
         if (course.event_date > dbNow().slice(0, 10)) throw new CertificateError("CURSO_NAO_REALIZADO", 409);
         const participants = await repository.listParticipants(course.id);
         for (const participant of participants) {
-          if (!participant.attended || participant.code) continue;
+          if (participant.status !== "finished" || participant.code) continue;
           for (let attempt = 1; ; attempt += 1) {
             try {
               await repository.issue(participant.id, {

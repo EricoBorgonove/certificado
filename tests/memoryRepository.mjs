@@ -2,11 +2,16 @@
 export function createMemoryCertificates() {
   const courses = [];
   const participants = [];
-  const loginCodes = new Map();
+  const students = [];
+  const attendance = [];
+  const passwordTokens = new Map();
   const studentSessions = new Map();
   let nextId = 1;
   const copy = (value) => (value ? { ...value } : null);
   const participant = (id) => participants.find((item) => item.id === id);
+  const student = (id) => students.find((item) => item.id === id);
+  // The enrollment with the student's name and e-mail, as the SQL join returns it.
+  const joined = (item) => item && { ...item, name: student(item.student_id).name, email: student(item.student_id).email };
 
   return {
     async listCourses() {
@@ -15,7 +20,7 @@ export function createMemoryCertificates() {
         return {
           ...course,
           has_signature: signature ? 1 : 0,
-          participants: own.length,
+          participants: own.filter((item) => item.status !== "canceled").length,
           issued: own.filter((item) => item.code).length,
         };
       });
@@ -36,20 +41,20 @@ export function createMemoryCertificates() {
     async listParticipants(courseId) {
       return participants
         .filter((item) => item.course_id === courseId)
-        .sort((a, b) => a.name.localeCompare(b.name, "pt"))
-        .map(copy);
+        .map(joined)
+        .sort((a, b) => a.name.localeCompare(b.name, "pt"));
     },
     async findParticipant(id) {
-      return copy(participant(id));
+      return joined(participant(id)) ?? null;
     },
     async findParticipantByCode(code) {
-      return copy(participants.find((item) => item.code === code));
+      return joined(participants.find((item) => item.code === code)) ?? null;
     },
-    async insertParticipant(courseId, { name, email }) {
-      participants.push({ id: nextId++, course_id: courseId, name, email, attended: 0, code: null, issued_at: null, revoked_at: null, emailed_at: null });
+    async insertParticipant(courseId, studentId, status) {
+      participants.push({ id: nextId++, course_id: courseId, student_id: studentId, status, code: null, issued_at: null, revoked_at: null, emailed_at: null });
     },
-    async updateParticipant(id, { name, email, attended }) {
-      Object.assign(participant(id), { name, email, attended: attended ? 1 : 0 });
+    async setStatus(id, status) {
+      participant(id).status = status;
     },
     async deleteParticipant(id) {
       const index = participants.findIndex((item) => item.id === id && !item.code);
@@ -69,41 +74,84 @@ export function createMemoryCertificates() {
     async setRevoked(id, revokedAt) {
       participant(id).revoked_at = revokedAt;
     },
-    async hasStudent(email) {
-      return participants.some((item) => item.email === email);
+    async listAttendance(courseId) {
+      return attendance.filter((item) => participant(item.participant_id)?.course_id === courseId).sort((a, b) => a.class_date.localeCompare(b.class_date));
     },
-    async listStudentCourses(email) {
+    async saveAttendance(date, entries) {
+      for (const { participantId, present } of entries) {
+        const index = attendance.findIndex((item) => item.class_date === date && item.participant_id === participantId);
+        if (index >= 0) attendance.splice(index, 1);
+        attendance.push({ class_date: date, participant_id: participantId, present: present ? 1 : 0 });
+      }
+    },
+    async deleteAttendance(courseId, date) {
+      for (let i = attendance.length - 1; i >= 0; i -= 1) {
+        if (attendance[i].class_date === date && participant(attendance[i].participant_id)?.course_id === courseId) attendance.splice(i, 1);
+      }
+    },
+    async listStudents() {
+      return students.map(({ password_hash: hash, ...item }) => ({
+        ...item,
+        has_password: hash ? 1 : 0,
+        courses: participants
+          .filter((enrollment) => enrollment.student_id === item.id)
+          .map(({ course_id: id, status }) => ({ id, status, name: courses.find((course) => course.id === id).name })),
+      }));
+    },
+    async findStudent(id) {
+      return copy(student(id));
+    },
+    async findStudentByEmail(email) {
+      return copy(students.find((item) => item.email && item.email === email));
+    },
+    async insertStudent({ name, email }) {
+      students.push({ id: nextId, name, email, password_hash: null });
+      return nextId++;
+    },
+    async updateStudent(id, { name, email }) {
+      Object.assign(student(id), { name, email });
+    },
+    async deleteStudent(id) {
+      if (participants.some((item) => item.student_id === id)) return false;
+      students.splice(students.indexOf(student(id)), 1);
+      return true;
+    },
+    async setStudentPassword(id, passwordHash) {
+      student(id).password_hash = passwordHash;
+    },
+    async clearStudentAccess(id) {
+      for (const map of [passwordTokens, studentSessions]) {
+        for (const [key, item] of map) if (item.studentId === id) map.delete(key);
+      }
+    },
+    async listStudentCourses(studentId) {
       return participants
-        .filter((item) => item.email === email)
+        .filter((item) => item.student_id === studentId)
         .map((item) => {
           const course = courses.find(({ id }) => id === item.course_id);
           return { ...item, course: course.name, event_date: course.event_date, place: course.place, hours: course.hours };
-        })
-        .sort((a, b) => b.event_date.localeCompare(a.event_date) || b.id - a.id);
+        });
     },
-    async saveLoginCode({ email, codeHash, expiresAtMs }) {
-      loginCodes.set(email, { codeHash, expiresAtMs, attempts: 0 });
+    async savePasswordToken({ tokenHash, studentId, expiresAtMs }) {
+      passwordTokens.set(tokenHash, { studentId, expiresAtMs });
     },
-    async takeLoginAttempt({ email, nowMs, maxAttempts }) {
-      const login = loginCodes.get(email);
-      if (!login || login.attempts >= maxAttempts || login.expiresAtMs <= nowMs) return null;
-      login.attempts += 1;
-      return login.codeHash;
+    async takePasswordToken(tokenHash, nowMs) {
+      const token = passwordTokens.get(tokenHash);
+      if (!token || token.expiresAtMs <= nowMs) return null;
+      passwordTokens.delete(tokenHash);
+      return token.studentId;
     },
-    async deleteLoginCode(email) {
-      return loginCodes.delete(email);
-    },
-    async createStudentSession({ idHash, email, expiresAtMs }) {
-      studentSessions.set(idHash, { email, expiresAtMs });
+    async createStudentSession({ idHash, studentId, expiresAtMs }) {
+      studentSessions.set(idHash, { studentId, expiresAtMs });
     },
     async findStudentSession(idHash, nowMs) {
       const session = studentSessions.get(idHash);
-      return session && session.expiresAtMs > nowMs ? session.email : null;
+      return session && session.expiresAtMs > nowMs ? copy(student(session.studentId)) : null;
     },
     async deleteStudentSession(idHash) {
       studentSessions.delete(idHash);
     },
-    async deleteExpiredStudentLogins() {},
+    async deleteExpiredStudentAccess() {},
   };
 }
 

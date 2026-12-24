@@ -1,8 +1,10 @@
 import { useEffect, useId, useState } from "react";
-import { useParams } from "react-router-dom";
-import { Badge, Button, Dialog, Field, Notice, PageTemplate, Panel, Table, TableContainer, Textarea } from "@borgonove/ui";
+import { Link, useParams } from "react-router-dom";
+import { Button, Dialog, Field, Notice, PageTemplate, Panel, Select, Table, TableContainer, Textarea } from "@borgonove/ui";
 import CourseForm from "./CourseForm";
+import RollCall from "./RollCall";
 import { signatureFromPhoto } from "./signature";
+import { STATUS_OPTIONS } from "./status";
 import { formatDate, useTitle } from "../text";
 import { useCertificatesApi } from "./useCertificatesApi";
 
@@ -13,11 +15,15 @@ export default function AdminCurso() {
   const [notice, setNotice] = useState(null);
   const [names, setNames] = useState("");
   const [busy, setBusy] = useState(false);
-  const [editing, setEditing] = useState(null);
+  const [newStatus, setNewStatus] = useState("enrolled");
+  const [students, setStudents] = useState([]);
+  const [chosen, setChosen] = useState("");
   const [revoking, setRevoking] = useState(null);
   const [sendingAll, setSendingAll] = useState(false);
   const [testEmail, setTestEmail] = useState("");
   const namesId = useId();
+  const chosenId = useId();
+  const statusId = useId();
   const fileId = useId();
   useTitle(details?.course.name ?? "Curso");
 
@@ -27,6 +33,10 @@ export default function AdminCurso() {
       if (!active) return;
       if (result.ok) setDetails(result.data);
       else setNotice({ tone: "error", text: result.message });
+    });
+    // Registered students, to enroll without typing them again.
+    api("alunos").then((result) => {
+      if (active && result.ok) setStudents(result.data.students);
     });
     return () => {
       active = false;
@@ -52,32 +62,25 @@ export default function AdminCurso() {
     );
   }
 
-  const { course, participants, publicUrl, emailEnabled } = details;
-  const waiting = participants.filter((person) => person.attended && !person.code).length;
+  const { course, participants, classes, publicUrl, emailEnabled } = details;
+  const waiting = participants.filter((person) => person.status === "finished" && !person.code).length;
   const issued = participants.filter((person) => person.code).length;
   const toEmail = participants.filter((person) => person.code && !person.revoked_at && person.email && !person.emailed_at);
   const linkOf = (person) => `${publicUrl}/c/${person.code}`;
 
-  function showAttendance(personId, attended) {
-    setDetails((current) => ({
-      ...current,
-      participants: current.participants.map((person) => (person.id === personId ? { ...person, attended } : person)),
-    }));
-  }
+  const notEnrolled = students.filter((student) => !participants.some((person) => person.student_id === student.id));
+  const presences = (person) => classes.filter((day) => day.present.includes(person.id)).length;
 
-  /** Shown at once, so a whole class can be marked without waiting for each answer. */
-  async function markAttendance(person, attended) {
-    showAttendance(person.id, attended);
-    const result = await api(`alunos/${person.id}`, { method: "PATCH", body: { attended } });
-    if (result.ok) return;
-    showAttendance(person.id, !attended);
-    setNotice({ tone: "error", text: result.message });
+  async function enroll(event) {
+    event.preventDefault();
+    const result = await run(`cursos/${course.id}/matriculas`, { method: "POST", body: { studentId: Number(chosen), status: newStatus } }, () => "Aluno incluído no curso.");
+    if (result.ok) setChosen("");
   }
 
   async function addNames(event) {
     event.preventDefault();
     const before = participants.length;
-    const result = await run(`cursos/${course.id}/alunos`, { method: "POST", body: { names: names.split("\n") } }, (data) => {
+    const result = await run(`cursos/${course.id}/alunos`, { method: "POST", body: { names: names.split("\n"), status: newStatus } }, (data) => {
       const added = data.participants.length - before;
       return added === 1 ? "1 aluno adicionado." : `${added} alunos adicionados.`;
     });
@@ -103,7 +106,7 @@ export default function AdminCurso() {
     let sent = 0;
     for (const person of toEmail) {
       setNotice({ text: `Enviando ${sent + 1} de ${toEmail.length}…` });
-      const result = await api(`alunos/${person.id}/enviar`, { method: "POST" });
+      const result = await api(`matriculas/${person.id}/enviar`, { method: "POST" });
       if (!result.ok) {
         setNotice({ tone: "error", text: `${sent} de ${toEmail.length} enviados. Parou em ${person.name}: ${result.message}` });
         setBusy(false);
@@ -144,14 +147,32 @@ export default function AdminCurso() {
     >
       <div className="sticky top-28 z-10 empty:hidden">{notice && <div className="rounded-[10px] bg-slate-950"><Notice tone={notice.tone}>{notice.text}</Notice></div>}</div>
 
-      <Panel title="Alunos">
+      <Panel title="Alunos do curso">
+        <div className="ui-field max-w-xs">
+          <label htmlFor={statusId}>Incluir como</label>
+          <Select id={statusId} value={newStatus} onChange={(event) => setNewStatus(event.target.value)}>
+            {STATUS_OPTIONS.filter(([status]) => status === "pending" || status === "enrolled").map(([status, label]) => <option key={status} value={status}>{label}</option>)}
+          </Select>
+        </div>
+        {notEnrolled.length > 0 && (
+          <form className="grid gap-4" onSubmit={enroll}>
+            <div className="ui-field">
+              <label htmlFor={chosenId}>Aluno já cadastrado</label>
+              <Select id={chosenId} value={chosen} onChange={(event) => setChosen(event.target.value)}>
+                <option value="">Escolha um aluno</option>
+                {notEnrolled.map((student) => <option key={student.id} value={student.id}>{student.name}{student.email ? ` (${student.email})` : ""}</option>)}
+              </Select>
+            </div>
+            <Button type="submit" variant="secondary" className="w-fit" disabled={busy || !chosen}>Incluir no curso</Button>
+          </form>
+        )}
         <form className="grid gap-4" onSubmit={addNames}>
           <div className="ui-field">
-            <label htmlFor={namesId}>Adicionar alunos</label>
+            <label htmlFor={namesId}>Alunos novos</label>
             <Textarea id={namesId} rows={4} value={names} onChange={(event) => setNames(event.target.value)} aria-describedby={`${namesId}-help`} />
-            <p id={`${namesId}-help`} className="ui-muted">Um aluno por linha: o nome completo, como deve sair no certificado, e o e-mail. Exemplo: Ana Souza; ana@exemplo.com. O e-mail é opcional.</p>
+            <p id={`${namesId}-help`} className="ui-muted">Um aluno por linha: o nome completo, como deve sair no certificado, e o e-mail. Exemplo: Ana Souza; ana@exemplo.com. O e-mail é o login do aluno.</p>
           </div>
-          <Button type="submit" variant="secondary" className="w-fit" disabled={busy || !names.trim()}>Adicionar</Button>
+          <Button type="submit" variant="secondary" className="w-fit" disabled={busy || !names.trim()}>Cadastrar e incluir</Button>
         </form>
 
         {participants.length > 0 && (
@@ -159,8 +180,9 @@ export default function AdminCurso() {
             <Table className="text-left text-sm">
               <thead>
                 <tr>
-                  <th className="p-3">Presente</th>
                   <th className="p-3">Nome</th>
+                  <th className="p-3">Situação</th>
+                  <th className="p-3">Presença</th>
                   <th className="p-3">Certificado</th>
                   <th className="p-3">Ações</th>
                 </tr>
@@ -169,32 +191,33 @@ export default function AdminCurso() {
                 {participants.map((person) => (
                   <tr key={person.id} className="border-t border-slate-700">
                     <td className="p-3">
-                      <input
-                        type="checkbox"
-                        className="h-5 w-5"
-                        aria-label={`${person.name} esteve presente`}
-                        checked={Boolean(person.attended)}
-                        disabled={busy || Boolean(person.code)}
-                        onChange={(event) => markAttendance(person, event.target.checked)}
-                      />
-                    </td>
-                    <td className="p-3">
                       <span className="font-semibold">{person.name}</span>
                       <span className="ui-muted block">{person.email || "Sem e-mail"}</span>
                     </td>
+                    <td className="p-3">
+                      <Select
+                        aria-label={`Situação de ${person.name}`}
+                        className="min-w-[11rem]"
+                        value={person.status}
+                        disabled={busy || Boolean(person.code)}
+                        onChange={(event) => run(`matriculas/${person.id}`, { method: "PATCH", body: { status: event.target.value } }, () => `Situação de ${person.name} salva.`)}
+                      >
+                        {STATUS_OPTIONS.map(([status, label]) => <option key={status} value={status}>{label}</option>)}
+                      </Select>
+                    </td>
+                    <td className="p-3 whitespace-nowrap">{classes.length > 0 ? `${presences(person)} de ${classes.length}` : <span className="ui-muted">Sem chamada</span>}</td>
                     <td className="p-3 whitespace-nowrap">
                       {!person.code && <span className="ui-muted">Não emitido</span>}
-                      {person.code && (person.revoked_at ? <Badge>Cancelado</Badge> : <a className="underline" href={`/c/${person.code}`} target="_blank" rel="noreferrer">{person.code}</a>)}
+                      {person.code && (person.revoked_at ? "Cancelado" : <a className="underline" href={`/c/${person.code}`} target="_blank" rel="noreferrer">{person.code}</a>)}
                       {person.emailed_at && <span className="ui-muted block">Enviado em {formatDate(person.emailed_at.slice(0, 10))}</span>}
                     </td>
                     <td className="p-3">
                       <div className="flex gap-4 whitespace-nowrap">
-                        <button type="button" className="py-2 underline" onClick={() => setEditing({ ...person, email: person.email ?? "" })}>Editar</button>
-                        {!person.code && <button type="button" className="py-2 underline" disabled={busy} onClick={() => run(`alunos/${person.id}`, { method: "DELETE" }, () => `${person.name} saiu da lista.`)}>Remover</button>}
-                        {emailEnabled && person.code && !person.revoked_at && person.email && <button type="button" className="py-2 underline" disabled={busy} onClick={() => run(`alunos/${person.id}/enviar`, { method: "POST" }, () => `Certificado enviado para ${person.email}.`)}>{person.emailed_at ? "Reenviar e-mail" : "Enviar e-mail"}</button>}
+                        {!person.code && <button type="button" className="py-2 underline" disabled={busy} onClick={() => run(`matriculas/${person.id}`, { method: "DELETE" }, () => `${person.name} saiu do curso.`)}>Remover do curso</button>}
+                        {emailEnabled && person.code && !person.revoked_at && person.email && <button type="button" className="py-2 underline" disabled={busy} onClick={() => run(`matriculas/${person.id}/enviar`, { method: "POST" }, () => `Certificado enviado para ${person.email}.`)}>{person.emailed_at ? "Reenviar e-mail" : "Enviar e-mail"}</button>}
                         {person.code && !person.revoked_at && <button type="button" className="py-2 underline" onClick={() => copyMessage(person)}>Copiar mensagem</button>}
-                        {person.code && !person.revoked_at && <button type="button" className="py-2 underline" onClick={() => setRevoking(person)}>Cancelar</button>}
-                        {person.revoked_at && <button type="button" className="py-2 underline" disabled={busy} onClick={() => run(`alunos/${person.id}/revogar`, { method: "POST", body: { revoked: false } }, () => "O certificado voltou a valer.")}>Reativar</button>}
+                        {person.code && !person.revoked_at && <button type="button" className="py-2 underline" onClick={() => setRevoking(person)}>Cancelar certificado</button>}
+                        {person.revoked_at && <button type="button" className="py-2 underline" disabled={busy} onClick={() => run(`matriculas/${person.id}/revogar`, { method: "POST", body: { revoked: false } }, () => "O certificado voltou a valer.")}>Reativar certificado</button>}
                       </div>
                     </td>
                   </tr>
@@ -203,7 +226,12 @@ export default function AdminCurso() {
             </Table>
           </TableContainer>
         )}
+        <p className="ui-muted">Para corrigir o nome ou o e-mail, abra o <Link className="underline" to="/admin/alunos">cadastro de alunos</Link>.</p>
+      </Panel>
 
+      <RollCall course={course} participants={participants} classes={classes} busy={busy} run={run} />
+
+      <Panel title="Certificados">
         <div className="ui-actions">
           <Button
             disabled={busy || waiting === 0}
@@ -214,7 +242,7 @@ export default function AdminCurso() {
           >
             {waiting > 0 ? `Emitir ${waiting} ${waiting === 1 ? "certificado" : "certificados"}` : "Emitir certificados"}
           </Button>
-          <p className="ui-muted">{waiting > 0 ? "Emite para quem está presente e ainda não tem certificado." : "Marque quem esteve presente para emitir."}</p>
+          <p className="ui-muted">{waiting > 0 ? "Emite para quem está finalizado e ainda não tem certificado." : "Quando a situação do aluno é Finalizado, o certificado pode ser emitido."}</p>
         </div>
       </Panel>
 
@@ -258,22 +286,6 @@ export default function AdminCurso() {
         <CourseForm key={course.id} course={course} submitLabel="Salvar dados" onSave={(form) => run(`cursos/${course.id}`, { method: "PUT", body: form })} />
       </Panel>
 
-      {editing && (
-        <Dialog open title="Editar aluno" onClose={() => setEditing(null)}>
-          <form
-            className="grid gap-4"
-            onSubmit={async (event) => {
-              event.preventDefault();
-              const { ok } = await run(`alunos/${editing.id}`, { method: "PATCH", body: { name: editing.name, email: editing.email } }, () => "Dados do aluno salvos.");
-              if (ok) setEditing(null);
-            }}
-          >
-            <Field label="Nome completo" value={editing.name} maxLength={120} required onChange={(event) => setEditing({ ...editing, name: event.target.value })} />
-            <Field label="E-mail (opcional)" type="email" value={editing.email} maxLength={254} onChange={(event) => setEditing({ ...editing, email: event.target.value })} />
-            <Button type="submit" className="w-fit" disabled={busy}>Salvar</Button>
-          </form>
-        </Dialog>
-      )}
       {sendingAll && (
         <Dialog open title={toEmail.length === 1 ? "Enviar 1 certificado por e-mail?" : `Enviar ${toEmail.length} certificados por e-mail?`} onClose={() => setSendingAll(false)}>
           <p className="ui-muted mb-4">Os alunos recebem na hora, e o envio não pode ser desfeito.</p>
@@ -286,7 +298,7 @@ export default function AdminCurso() {
           <Button
             disabled={busy}
             onClick={async () => {
-              await run(`alunos/${revoking.id}/revogar`, { method: "POST" }, () => "Certificado cancelado.");
+              await run(`matriculas/${revoking.id}/revogar`, { method: "POST" }, () => "Certificado cancelado.");
               setRevoking(null);
             }}
           >

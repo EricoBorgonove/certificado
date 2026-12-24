@@ -39,8 +39,8 @@ export default function AdminCursos() {
     <PageTemplate
       eyebrow="Área administrativa"
       title="Cursos e certificados"
-      description="Cadastre o curso, cole a lista de alunos, marque quem esteve presente e emita."
-      actions={<>{!creating && courses?.length > 0 && newButton}<Button variant="secondary" onClick={signOut}>Sair</Button></>}
+      description="Cadastre o curso, matricule os alunos, faça a chamada e emita os certificados."
+      actions={<>{!creating && courses?.length > 0 && newButton}<Button to="/admin/alunos" variant="secondary">Alunos</Button><Button variant="secondary" onClick={signOut}>Sair</Button></>}
     >
       {error && <Notice tone="error">{error}</Notice>}
       {creating && (

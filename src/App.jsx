@@ -5,9 +5,11 @@ import RequireAdmin from "./admin/RequireAdmin";
 import { useAdminAuth } from "./admin/useAdminAuth";
 import Aluno from "./pages/Aluno";
 import Certificado from "./pages/Certificado";
+import Entrar from "./pages/Entrar";
 import Inicio from "./pages/Inicio";
+import Senha from "./pages/Senha";
 
-const AdminLogin = lazy(() => import("./admin/AdminLogin"));
+const AdminAlunos = lazy(() => import("./admin/AdminAlunos"));
 const AdminCursos = lazy(() => import("./admin/AdminCursos"));
 const AdminCurso = lazy(() => import("./admin/AdminCurso"));
 
@@ -29,8 +31,11 @@ export default function App() {
               <Route path="/" element={<Inicio />} />
               <Route path="/c/:code" element={<Certificado />} />
               <Route path="/aluno" element={<Aluno />} />
-              <Route path="/admin/login" element={<AdminLogin />} />
+              <Route path="/entrar" element={<Entrar />} />
+              <Route path="/senha" element={<Senha />} />
+              <Route path="/admin/login" element={<Navigate to="/entrar" replace />} />
               <Route path="/admin" element={<RequireAdmin><AdminCursos /></RequireAdmin>} />
+              <Route path="/admin/alunos" element={<RequireAdmin><AdminAlunos /></RequireAdmin>} />
               <Route path="/admin/cursos/:id" element={<RequireAdmin><AdminCurso /></RequireAdmin>} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>

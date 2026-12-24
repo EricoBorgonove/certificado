@@ -22,8 +22,8 @@ export function fail(reply, status, error, field) {
 }
 
 /**
- * Login, logout and session of the admin. Returns `guard`, which every
- * protected route calls first.
+ * The login, one for the admin and the students, and the logout and session
+ * of the admin. Returns `guard`, which every admin route calls first.
  *
  * Changes that alter data must come from this application itself
  * (Origin/Referer) and, once logged in, carry the session's token in
@@ -32,10 +32,15 @@ export function fail(reply, status, error, field) {
 export async function registerAdminAuth(app, options) {
   const {
     repository,
+    // Students: findStudentByEmail and the sessions of studentAuth.js.
+    findStudentByEmail,
+    students,
     production = false,
     allowedOrigins = [],
     now = Date.now,
     loginLimit = { limit: 5, windowMs: 15 * 60 * 1000 },
+    // Looser per address (IP): a whole class shares one network.
+    loginIpLimit = { limit: 50, windowMs: 15 * 60 * 1000 },
     // Slows down password guessing.
     loginFailureDelayMs = 250,
     session: sessionOptions = {},
@@ -53,7 +58,7 @@ export async function registerAdminAuth(app, options) {
   );
 
   const sessions = createSessionStore({ repository, now, ...sessionOptions });
-  const ipThrottle = createLoginThrottle({ ...loginLimit, now });
+  const ipThrottle = createLoginThrottle({ ...loginIpLimit, now });
   const userThrottle = createLoginThrottle({ ...loginLimit, now });
 
   const cookieOptions = {
@@ -75,7 +80,7 @@ export async function registerAdminAuth(app, options) {
     return safeEqual(request.headers[CSRF_HEADER], session.csrfToken);
   }
 
-  app.all("/api/admin/login", async (request, reply) => {
+  app.all("/api/entrar", async (request, reply) => {
     if (request.method !== "POST") return fail(reply, 405, "METHOD_NOT_ALLOWED");
     if (!originOk(request)) return fail(reply, 403, "ORIGEM_INVALIDA");
 
@@ -91,12 +96,12 @@ export async function registerAdminAuth(app, options) {
     }
 
     try {
-      const tooLong = username.length > 80 || Buffer.byteLength(password) > 1024;
+      const tooLong = username.length > 254 || Buffer.byteLength(password) > 1024;
       const user = tooLong ? null : await repository.findUserByUsername(username);
-      const valid =
-        user && Number(user.is_active) === 1
-          ? await verifyPassword(password, user.password_hash)
-          : await burnPasswordCheck(password);
+      // Not a user of the admin: the e-mail may be a student's.
+      const student = tooLong || user ? null : await findStudentByEmail(userKey);
+      const passwordHash = Number(user?.is_active) === 1 ? user.password_hash : student?.password_hash;
+      const valid = passwordHash ? await verifyPassword(password, passwordHash) : await burnPasswordCheck(password);
 
       if (!valid) {
         ipThrottle.fail(ipKey);
@@ -107,20 +112,27 @@ export async function registerAdminAuth(app, options) {
       }
 
       userThrottle.clear(userKey);
+      // One account at a time in the browser.
+      if (student) {
+        reply.clearCookie(SESSION_COOKIE, cookieOptions);
+        await students.open(reply, student.id);
+        return reply.send({ ok: true, role: "student" });
+      }
+      students.forget(reply);
       // A new id on every login (no session fixation).
-      await sessions.destroy(request.cookies[SESSION_COOKIE]);
       const { token, csrfToken } = await sessions.create(Number(user.id));
       reply.setCookie(SESSION_COOKIE, token, { ...cookieOptions, maxAge: Math.floor(sessions.absoluteMs / 1000) });
 
       return reply.send({
         ok: true,
+        role: "admin",
         authenticated: true,
         user: { id: Number(user.id), username: user.username, displayName: user.display_name },
         csrfToken,
       });
     } catch (error) {
-      logError(request, error, "Falha no login do admin");
-      return fail(reply, 500, "ADMIN_LOGIN_ERRO");
+      logError(request, error, "Falha no login");
+      return fail(reply, 500, "LOGIN_ERRO");
     }
   });
 

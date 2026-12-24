@@ -68,7 +68,7 @@ export function AdminAuthProvider({ children }) {
 
   async function signIn(username, password) {
     try {
-      const response = await fetch(`${ADMIN_API_BASE}/login`, {
+      const response = await fetch("/api/entrar", {
         method: "POST",
         credentials: "same-origin",
         headers: {
@@ -81,11 +81,15 @@ export function AdminAuthProvider({ children }) {
       });
       const data = await parseJsonSafe(response);
 
+      if (response.ok && data?.role === "student") {
+        return { ok: true, role: "student" };
+      }
+
       if (response.ok && data?.ok && data?.authenticated) {
         setIsAuthenticated(true);
         setAdminUser(data.user || null);
         setCsrfToken(data.csrfToken || "");
-        return { ok: true };
+        return { ok: true, role: "admin" };
       }
 
       setIsAuthenticated(false);

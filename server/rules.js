@@ -105,6 +105,19 @@ export function parseStudentLine(line) {
   return { name: normalizeName(name), email: normalizeEmail(found) };
 }
 
+export function normalizeStatus(value) {
+  if (!["pending", "enrolled", "canceled", "finished"].includes(value)) throw new CertificateError("SITUACAO_INVALIDA", 400, "status");
+  return value;
+}
+
+/** At least 8 characters; bcrypt ignores what comes after 72 bytes. */
+export function normalizePassword(value) {
+  const password = typeof value === "string" ? value : "";
+  if (password.length < 8) throw new CertificateError("SENHA_CURTA", 400, "password");
+  if (Buffer.byteLength(password) > 72) throw new CertificateError("SENHA_LONGA", 400, "password");
+  return password;
+}
+
 const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const SIGNATURE_MAX_BYTES = 400 * 1024;
 

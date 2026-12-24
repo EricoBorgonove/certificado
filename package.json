@@ -23,7 +23,7 @@
     "qrcode": "^1.5.4"
   },
   "devDependencies": {
-    "@borgonove/ui": "https://github.com/EricoBorgonove/borgonove-ui/archive/5ace1d181d0d2f32013fea61efce4d42b5968b97.tar.gz",
+    "@borgonove/ui": "https://github.com/EricoBorgonove/borgonove-ui/archive/e257f876e757a91e4b3c401ecd3a02a8b735d013.tar.gz",
     "@eslint/js": "^9.39.1",
     "@fontsource/inter": "^5.3.1",
     "@vitejs/plugin-react": "^5.1.1",

@@ -13,18 +13,22 @@ ${body}
 </body>
 </html>`;
 
-/** The message with the six-digit code of the student area. */
-export function buildLoginCodeEmail({ email, code, minutes, from, replyTo }) {
-  const intro = "Use este código para entrar na área do aluno:";
-  const help = `Ele vale por ${minutes} minutos e só pode ser usado uma vez. Se você não pediu o código, ignore este e-mail.`;
+/** The link to create or change the password of the student area. */
+export function buildPasswordEmail({ name, email, url, validity, invitation = false, from, replyTo }) {
+  const firstName = name.split(" ")[0];
+  const intro = invitation
+    ? "Seu cadastro na Borgonove Tech está pronto. Crie a sua senha para ver seus cursos e certificados na área do aluno."
+    : "Use o link para criar ou trocar a sua senha da área do aluno.";
+  const help = `O link vale por ${validity} e só pode ser usado uma vez. Se você não esperava este e-mail, ignore.`;
   return {
     from: { name: "Borgonove Tech", address: from },
-    to: email,
+    to: { name, address: email },
     replyTo,
-    subject: `${code} é o seu código de acesso`,
-    text: `${intro}\n\n${code}\n\n${help}\n\nBorgonove Tech\n`,
-    html: layout(`<p style="margin:0 0 16px">${intro}</p>
-<p style="margin:0 0 24px;font-size:32px;font-weight:bold;letter-spacing:6px">${code}</p>
+    subject: invitation ? "Seu acesso à área do aluno" : "Crie a sua senha da área do aluno",
+    text: `Olá, ${firstName}!\n\n${intro}\n\n${url}\n\n${help}\n\nBorgonove Tech\n`,
+    html: layout(`<p style="margin:0 0 16px">Olá, ${escapeHtml(firstName)}!</p>
+<p style="margin:0 0 24px">${intro}</p>
+<p style="margin:0 0 24px"><a href="${escapeHtml(url)}" style="display:inline-block;padding:12px 24px;background:#0f172a;color:#ffffff;border-radius:8px;text-decoration:none;font-weight:bold">Criar senha</a></p>
 <p style="margin:0 0 16px">${help}</p>
 <p style="margin:0;color:#475569;font-size:14px">Borgonove Tech</p>`),
     envelope: { from, to: email },

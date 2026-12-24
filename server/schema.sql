@@ -1,6 +1,7 @@
 -- Certificates app (MariaDB 10.5+ / MySQL 8), in the same database as the
--- site: the login uses the site's admin_users and admin_sessions.
--- Idempotent: the app runs it when it starts. It only creates what is missing.
+-- site: the admin login uses the site's admin_users and admin_sessions.
+-- Idempotent: the app runs it when it starts. It only creates what is missing;
+-- changes to tables that already exist are in repository.js.
 
 CREATE TABLE IF NOT EXISTS cert_courses (
   id INT UNSIGNED NOT NULL AUTO_INCREMENT,
@@ -21,13 +22,27 @@ CREATE TABLE IF NOT EXISTS cert_courses (
   PRIMARY KEY (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- code and issued_at are filled when the certificate is issued.
+-- One row per person, whatever the number of courses.
+CREATE TABLE IF NOT EXISTS cert_students (
+  id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  name VARCHAR(120) NOT NULL,
+  -- The login. utf8mb4_bin: "josé@" and "jose@" are different mailboxes.
+  email VARCHAR(254) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NULL,
+  -- NULL until the student creates the password.
+  password_hash VARCHAR(255) NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_cert_students_email (email)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- The enrollment of a student in a course. code and issued_at are filled when
+-- the certificate is issued.
 CREATE TABLE IF NOT EXISTS cert_participants (
   id INT UNSIGNED NOT NULL AUTO_INCREMENT,
   course_id INT UNSIGNED NOT NULL,
-  name VARCHAR(120) NOT NULL,
-  email VARCHAR(254) NULL,
-  attended TINYINT(1) NOT NULL DEFAULT 0,
+  student_id INT UNSIGNED NOT NULL,
+  -- pending: has not paid yet. finished: may receive the certificate.
+  status ENUM('pending', 'enrolled', 'canceled', 'finished') NOT NULL DEFAULT 'enrolled',
   code VARCHAR(24) NULL,
   issued_at DATETIME NULL,
   revoked_at DATETIME NULL,
@@ -37,22 +52,32 @@ CREATE TABLE IF NOT EXISTS cert_participants (
   PRIMARY KEY (id),
   UNIQUE KEY uq_cert_participants_code (code),
   KEY idx_cert_participants_course (course_id),
-  CONSTRAINT fk_cert_participants_course FOREIGN KEY (course_id) REFERENCES cert_courses (id)
+  CONSTRAINT fk_cert_participants_course FOREIGN KEY (course_id) REFERENCES cert_courses (id),
+  CONSTRAINT fk_cert_participants_student FOREIGN KEY (student_id) REFERENCES cert_students (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- Student login: the code sent by e-mail (only its hash) and the sessions.
--- utf8mb4_bin: "josé@" and "jose@" are different mailboxes.
-CREATE TABLE IF NOT EXISTS cert_login_codes (
-  email VARCHAR(254) NOT NULL,
-  code_hash CHAR(64) NOT NULL,
-  attempts TINYINT UNSIGNED NOT NULL DEFAULT 0,
+-- Roll call: one row per enrollment and class day.
+CREATE TABLE IF NOT EXISTS cert_attendance (
+  participant_id INT UNSIGNED NOT NULL,
+  class_date DATE NOT NULL,
+  present TINYINT(1) NOT NULL,
+  PRIMARY KEY (participant_id, class_date),
+  CONSTRAINT fk_cert_attendance_participant FOREIGN KEY (participant_id) REFERENCES cert_participants (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Links to create a password and student sessions: only the hash of each token.
+CREATE TABLE IF NOT EXISTS cert_password_tokens (
+  token_hash CHAR(64) NOT NULL,
+  student_id INT UNSIGNED NOT NULL,
   expires_at_ms BIGINT UNSIGNED NOT NULL,
-  PRIMARY KEY (email)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+  PRIMARY KEY (token_hash),
+  CONSTRAINT fk_cert_password_tokens_student FOREIGN KEY (student_id) REFERENCES cert_students (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS cert_student_sessions (
   id_hash CHAR(64) NOT NULL,
-  email VARCHAR(254) NOT NULL,
+  student_id INT UNSIGNED NOT NULL,
   expires_at_ms BIGINT UNSIGNED NOT NULL,
-  PRIMARY KEY (id_hash)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+  PRIMARY KEY (id_hash),
+  CONSTRAINT fk_cert_student_sessions_student FOREIGN KEY (student_id) REFERENCES cert_students (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
