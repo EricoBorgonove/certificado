@@ -30,7 +30,7 @@ export function createMemoryCertificates() {
       return copy(courses.find((course) => course.id === id));
     },
     async insertCourse(course) {
-      courses.push({ id: nextId, signature: null, signup_open: 0, schedule: "", address: "", price: "", signup_note: "", ...course });
+      courses.push({ id: nextId, signature: null, signup_open: 0, schedule: "", address: "", price: "", signup_note: "", hidden: 0, ...course });
       return nextId++;
     },
     async findSignupCourse(id) {
@@ -38,6 +38,9 @@ export function createMemoryCertificates() {
     },
     async updateSignup(id, signup) {
       await this.updateCourse(id, signup);
+    },
+    async setHidden(id, hidden) {
+      await this.updateCourse(id, { hidden: hidden ? 1 : 0 });
     },
     async updateCourse(id, course) {
       Object.assign(courses.find((item) => item.id === id), course);
