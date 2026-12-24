@@ -45,7 +45,7 @@ export default function ProfileForm({ student = {}, forAdmin = false, nameLocked
     <form className="grid gap-5" onSubmit={submit} noValidate>
       {general && <Notice tone="error">{general}</Notice>}
       <Field name="name" label={t.fullName} hint={nameLocked ? t.nameLocked : t.fullNameHint} error={errorOf("name")} value={values.name} onChange={change("name")} disabled={nameLocked} autoComplete="name" maxLength={120} />
-      <Field name="email" label={t.email} type="email" hint={forAdmin ? emailHint : t.emailLocked} error={errorOf("email")} value={values.email} onChange={change("email")} disabled={!forAdmin} autoComplete="email" maxLength={254} />
+      <Field name="email" label={t.email} type="email" hint={forAdmin ? emailHint : (emailHint ?? t.emailLocked)} error={errorOf("email")} value={values.email} onChange={change("email")} disabled={!forAdmin} autoComplete="email" maxLength={254} />
       <div className="grid items-start gap-5 sm:grid-cols-2">
         {PROFILE_FIELDS.map(({ key, label, hint, required, type = "text", inputMode, autoComplete, maxLength }) => (
           <Field

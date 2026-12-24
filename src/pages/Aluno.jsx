@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Navigate } from "react-router-dom";
 import { Badge, Button, EmptyState, Notice, PageTemplate, Panel } from "@borgonove/ui";
+import EmailChange from "../EmailChange";
 import ProfileForm from "../ProfileForm";
 import { studentApi } from "../studentApi";
 import { formatDate, formatSize, linkedinUrl, useText, useTitle, whatsappUrl } from "../text";
@@ -77,7 +78,7 @@ export default function Aluno() {
   const { t } = useText();
   const [area, setArea] = useState(null);
   const [editing, setEditing] = useState(false);
-  const [saved, setSaved] = useState(false);
+  const [notice, setNotice] = useState("");
   const [signOutFailed, setSignOutFailed] = useState(false);
   useTitle(t.studentTitle);
 
@@ -93,13 +94,15 @@ export default function Aluno() {
 
   async function saveProfile(values) {
     const result = await studentApi("/cadastro", values, "PUT");
-    if (result.ok) {
-      setArea(await studentApi());
-      setEditing(false);
-      setSaved(true);
-      window.scrollTo(0, 0);
-    }
+    if (result.ok) await finishEditing(t.profileSaved);
     return result;
+  }
+
+  async function finishEditing(text) {
+    setArea(await studentApi());
+    setEditing(false);
+    setNotice(text);
+    window.scrollTo(0, 0);
   }
 
   async function signOut() {
@@ -125,22 +128,23 @@ export default function Aluno() {
       description={t.areaDescription}
       actions={
         <>
-          {area.complete && !editing && <Button variant="secondary" onClick={() => { setSaved(false); setEditing(true); }}>{t.myData}</Button>}
+          {area.complete && !editing && <Button variant="secondary" onClick={() => { setNotice(""); setEditing(true); }}>{t.myData}</Button>}
           <Button variant="secondary" onClick={signOut}>{t.signOut}</Button>
         </>
       }
     >
       {signOutFailed && <Notice tone="error">{t.errorText}</Notice>}
-      {saved && <Notice>{t.profileSaved}</Notice>}
+      {notice && <Notice>{notice}</Notice>}
       {/* Who signed up for a course reads about the payment there. */}
       {area.complete && !area.approved && area.courses.length === 0 && <Notice>{t.waitingApproval}</Notice>}
       {(!area.complete || editing) && (
         <Panel title={area.complete ? t.myData : t.completeTitle}>
           {!area.complete && <p className="ui-muted">{t.completeText}</p>}
-          <ProfileForm student={area.student} nameLocked={area.nameLocked} submitLabel={t.saveProfile} onSave={saveProfile} />
+          <ProfileForm student={area.student} nameLocked={area.nameLocked} emailHint={editing ? t.emailBelow : undefined} submitLabel={t.saveProfile} onSave={saveProfile} />
           {editing && <Button variant="secondary" className="w-fit" onClick={() => setEditing(false)}>{t.cancel}</Button>}
         </Panel>
       )}
+      {editing && <EmailChange onChanged={() => finishEditing(t.emailChanged)} />}
       {area.approved && area.courses.length === 0 && <EmptyState title={t.noCourses} description={t.noCoursesText} />}
       {area.courses.map((item) => <CourseCard key={item.id} item={item} />)}
     </PageTemplate>
