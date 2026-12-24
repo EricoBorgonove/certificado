@@ -22,6 +22,11 @@ const ERRORS = {
   ALUNO_COM_CURSO: "Este aluno está em um curso. Remova a matrícula antes.",
   DATA_CHAMADA_INVALIDA: "A chamada aceita só hoje ou dias que já passaram.",
   SEM_MATRICULADOS: "Não há alunos matriculados para a chamada.",
+  LINK_INVALIDO: "Confira o endereço do link.",
+  TIPO_DE_ARQUIVO: "Este tipo de arquivo não é aceito.",
+  ARQUIVO_VAZIO: "O arquivo está vazio.",
+  ARQUIVO_GRANDE: "O arquivo passou do limite de tamanho.",
+  MATERIAL_NAO_ENCONTRADO: "Este material já foi removido. Recarregue a página.",
   CSRF_INVALIDO: "Sua sessão mudou. Recarregue a página e tente de novo.",
 };
 
@@ -32,16 +37,17 @@ export function useCertificatesApi() {
   const location = useLocation();
 
   return useCallback(
-    async (path, { method = "GET", body } = {}) => {
+    async (path, { method = "GET", body, file } = {}) => {
       const headers = { Accept: "application/json" };
       if (method !== "GET") headers["X-CSRF-Token"] = csrfToken;
       if (body !== undefined) headers["Content-Type"] = "application/json";
+      if (file) headers["Content-Type"] = "application/octet-stream";
       try {
         const response = await fetch(`/api/admin/certificados/${path}`, {
           method,
           credentials: "same-origin",
           headers,
-          body: body === undefined ? undefined : JSON.stringify(body),
+          body: file ?? (body === undefined ? undefined : JSON.stringify(body)),
         });
         const data = await response.json();
         if (response.status === 401) navigate("/entrar", { replace: true, state: { from: location } });

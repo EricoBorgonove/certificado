@@ -230,6 +230,12 @@ export function formatDate(isoDate, language = "pt") {
   );
 }
 
+/** 1536000 -> "1,5 MB" */
+export function formatSize(bytes, language = "pt") {
+  const [value, unit] = bytes < 1024 * 1024 ? [Math.max(1, Math.round(bytes / 1024)), "KB"] : [bytes / 1024 / 1024, "MB"];
+  return `${new Intl.NumberFormat(language === "en" ? "en-US" : "pt-BR", { maximumFractionDigits: 1 }).format(value)} ${unit}`;
+}
+
 /** LinkedIn's "add to profile" form, filled in. */
 export function linkedinUrl({ course, code, url, issuedAt, linkedinOrganizationId }) {
   const [year, month] = issuedAt.split("-").map(Number);
