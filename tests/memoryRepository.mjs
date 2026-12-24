@@ -171,14 +171,20 @@ export function createMemoryCertificates() {
           return { ...item, course: course.name, event_date: course.event_date, place: course.place, hours: course.hours };
         });
     },
-    async savePasswordToken({ tokenHash, studentId, courseId = null, expiresAtMs }) {
-      passwordTokens.set(tokenHash, { studentId, courseId, expiresAtMs });
+    async savePasswordToken({ tokenHash, studentId, courseId = null, newEmail = null, expiresAtMs }) {
+      passwordTokens.set(tokenHash, { studentId, courseId, newEmail, expiresAtMs });
     },
     async takePasswordToken(tokenHash, nowMs) {
       const token = passwordTokens.get(tokenHash);
-      if (!token || token.expiresAtMs <= nowMs) return null;
+      if (!token || token.newEmail || token.expiresAtMs <= nowMs) return null;
       passwordTokens.delete(tokenHash);
       return { studentId: token.studentId, courseId: token.courseId };
+    },
+    async takeEmailToken(tokenHash, studentId, nowMs) {
+      const token = passwordTokens.get(tokenHash);
+      if (!token?.newEmail || token.studentId !== studentId || token.expiresAtMs <= nowMs) return null;
+      passwordTokens.delete(tokenHash);
+      return token.newEmail;
     },
     async createStudentSession({ idHash, studentId, expiresAtMs }) {
       studentSessions.set(idHash, { studentId, expiresAtMs });

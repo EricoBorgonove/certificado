@@ -323,6 +323,7 @@ export async function buildCertificatesApp({
         const owner = email ? await repository.findStudentByEmail(email) : null;
         if (owner && owner.id !== studentId) throw new CertificateError("EMAIL_EM_USO", 409, "email");
       }
+      /** Resolves to true when the student has to confirm a new address. */
       async function saveStudent(student, { name, email }) {
         await checkEmailFree(email, student.id);
         await repository.updateStudent(student.id, { name, email });
@@ -330,7 +331,9 @@ export async function buildCertificatesApp({
           // The password was created by whoever reads the old address.
           await repository.setStudentPassword(student.id, null);
           await repository.clearStudentAccess(student.id);
+          return Boolean(email);
         }
+        return false;
       }
       /** The list leaves the personal data out: it is only on the student's own page. */
       const studentList = async () => ({
@@ -558,9 +561,12 @@ export async function buildCertificatesApp({
       routes.put("/alunos/:id", async (request) => {
         const student = await studentOf(request.params.id);
         const profile = normalizeProfile(request.body, { today: dbNow().slice(0, 10) });
-        await saveStudent(student, { name: normalizeName(request.body?.name), email: normalizeEmail(request.body?.email) });
+        const input = { name: normalizeName(request.body?.name), email: normalizeEmail(request.body?.email) };
+        const emailChanged = await saveStudent(student, input);
         await repository.updateProfile(student.id, profile);
-        return studentList();
+        // The record is saved either way; the panel says whether the code went out.
+        const codeSent = emailChanged && (await invite(request, { ...student, ...input }, "changed").then(() => true, () => false));
+        return { ok: true, emailChanged, codeSent };
       });
 
       routes.delete("/alunos/:id", async (request) => {

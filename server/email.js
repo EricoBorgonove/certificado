@@ -22,6 +22,17 @@ const ACCESS_TEXTS = {
     subject: "Confirme seu e-mail na Borgonove Tech",
     intro: "Use o código abaixo para confirmar o seu e-mail e criar a sua senha.",
   },
+  // The admin changed the address: the old password no longer works.
+  changed: {
+    subject: "Confirme seu novo e-mail na Borgonove Tech",
+    intro: "O e-mail do seu cadastro na Borgonove Tech foi trocado para este. Confirme com o código abaixo e crie a sua senha de novo.",
+  },
+  // The student asked for the change, in the student area.
+  email: {
+    subject: "Confirme seu novo e-mail na Borgonove Tech",
+    intro: "Você pediu para trocar o e-mail do seu cadastro para este. Digite o código abaixo na área do aluno. Até lá, continua valendo o e-mail antigo.",
+    button: "Abrir a área do aluno",
+  },
   password: {
     subject: "Código para criar a sua senha",
     intro: "Use o código abaixo para criar ou trocar a sua senha da área do aluno.",
@@ -29,11 +40,11 @@ const ACCESS_TEXTS = {
 };
 
 /**
- * The code to create a password; `kind` is a key of ACCESS_TEXTS. The name is
+ * The code to create a password or to confirm a new e-mail; `kind` is a key of ACCESS_TEXTS. The name is
  * left out of "signup": there, whoever typed the address also typed the name.
  */
 export function buildAccessEmail({ kind, name, email, code, url, validity, from, replyTo }) {
-  const { subject, intro } = ACCESS_TEXTS[kind];
+  const { subject, intro, button = "Criar senha" } = ACCESS_TEXTS[kind];
   const hello = kind === "signup" ? "Olá!" : `Olá, ${name.split(" ")[0]}!`;
   const help = `O código vale por ${validity} e só pode ser usado uma vez. Se você não esperava este e-mail, ignore.`;
   return {
@@ -45,7 +56,7 @@ export function buildAccessEmail({ kind, name, email, code, url, validity, from,
     html: layout(`<p style="margin:0 0 16px">${escapeHtml(hello)}</p>
 <p style="margin:0 0 24px">${intro}</p>
 <p style="margin:0 0 24px;font-size:30px;font-weight:bold;letter-spacing:4px">${code}</p>
-<p style="margin:0 0 24px"><a href="${escapeHtml(url)}" style="display:inline-block;padding:12px 24px;background:#0f172a;color:#ffffff;border-radius:8px;text-decoration:none;font-weight:bold">Criar senha</a></p>
+<p style="margin:0 0 24px"><a href="${escapeHtml(url)}" style="display:inline-block;padding:12px 24px;background:#0f172a;color:#ffffff;border-radius:8px;text-decoration:none;font-weight:bold">${button}</a></p>
 <p style="margin:0 0 16px">${help}</p>
 <p style="margin:0;color:#475569;font-size:14px">Borgonove Tech</p>`),
     envelope: { from, to: email },
