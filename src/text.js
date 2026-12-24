@@ -52,6 +52,24 @@ const TEXT = {
     noAccount: "Ainda não tem cadastro?",
     signupTitle: "Fazer meu cadastro",
     signupDescription: "Primeiro confirmamos o seu e-mail. Depois você completa os dados, e a Borgonove Tech aprova o cadastro.",
+    enrollTitle: "Fazer inscrição",
+    enrollOpen: "Inscrições abertas",
+    enrollDescription: "Vagas limitadas. Faça a sua inscrição e receba a confirmação da matrícula depois do pagamento.",
+    enrollSteps: "Enviamos um código para confirmar o seu e-mail. Depois você cria a senha e completa os dados.",
+    enroll: "Quero me inscrever",
+    enrollAs: (name, email) => `Você entrou como ${name} (${email}).`,
+    haveAccount: "Já tenho cadastro",
+    alreadyEnrolled: "Você já está inscrito. Acompanhe a sua matrícula na área do aluno.",
+    openArea: "Abrir a área do aluno",
+    backToEnroll: "Voltar para a inscrição",
+    enrollClosed: "Inscrições fechadas",
+    enrollClosedText: "Este curso não está recebendo inscrições agora.",
+    aboutCourse: "Sobre o curso",
+    schedule: "Horário",
+    place: "Local",
+    price: "Investimento",
+    signupNote: "O que levar",
+    doubts: "Dúvidas? Fale com a gente no",
     nameRequired: "Preencha o nome completo.",
     fullName: "Nome completo",
     fullNameHint: "Como deve sair no certificado.",
@@ -112,6 +130,7 @@ const TEXT = {
       SENHA_LONGA: "A senha é longa demais. Use até 72 caracteres.",
       CODIGO_INVALIDO: "Código incorreto, vencido ou já usado. Confira ou peça outro.",
       MUITAS_TENTATIVAS: "Muitas tentativas. Aguarde 15 minutos e tente de novo.",
+      INSCRICAO_FECHADA: "As inscrições deste curso foram encerradas.",
       EMAIL_DESLIGADO: "O envio de e-mails está fora do ar. Tente mais tarde.",
     },
   },
@@ -165,6 +184,24 @@ const TEXT = {
     noAccount: "No account yet?",
     signupTitle: "Sign up",
     signupDescription: "First we confirm your e-mail. Then you fill in your details, and Borgonove Tech approves them.",
+    enrollTitle: "Sign up for the course",
+    enrollOpen: "Registration open",
+    enrollDescription: "Limited places. Sign up now; your enrollment is confirmed after payment.",
+    enrollSteps: "We send a code to confirm your e-mail. Then you create a password and fill in your details.",
+    enroll: "Sign me up",
+    enrollAs: (name, email) => `You are signed in as ${name} (${email}).`,
+    haveAccount: "I already have an account",
+    alreadyEnrolled: "You have already signed up. Follow your enrollment in the student area.",
+    openArea: "Open the student area",
+    backToEnroll: "Back to the course page",
+    enrollClosed: "Registration closed",
+    enrollClosedText: "This course is not taking registrations right now.",
+    aboutCourse: "About the course",
+    schedule: "Time",
+    place: "Place",
+    price: "Price",
+    signupNote: "What to bring",
+    doubts: "Questions? Talk to us on",
     nameRequired: "Enter your full name.",
     fullName: "Full name",
     fullNameHint: "As it should appear on the certificate.",
@@ -225,6 +262,7 @@ const TEXT = {
       SENHA_LONGA: "The password is too long. Use up to 72 characters.",
       CODIGO_INVALIDO: "Wrong, expired or already used code. Check it or request another.",
       MUITAS_TENTATIVAS: "Too many attempts. Wait 15 minutes and try again.",
+      INSCRICAO_FECHADA: "Registration for this course has closed.",
       EMAIL_DESLIGADO: "E-mails cannot be sent right now. Try again later.",
     },
   },
@@ -246,6 +284,16 @@ export function formatDate(isoDate, language = "pt") {
   return new Intl.DateTimeFormat(language === "en" ? "en-US" : "pt-BR", { dateStyle: "long", timeZone: "UTC" }).format(
     new Date(`${isoDate.slice(0, 10)}T00:00:00Z`),
   );
+}
+
+/** "sexta-feira, 8 de janeiro de 2027" */
+export function formatFullDate(isoDate, language = "pt") {
+  return new Intl.DateTimeFormat(language === "en" ? "en-US" : "pt-BR", { dateStyle: "full", timeZone: "UTC" }).format(new Date(`${isoDate}T00:00:00Z`));
+}
+
+export function whatsappUrl(course) {
+  const message = course ? `Olá! Tenho uma dúvida sobre o curso ${course}.` : "Olá! Tenho uma dúvida sobre as inscrições.";
+  return `https://wa.me/5592982553114?text=${encodeURIComponent(message)}`;
 }
 
 /** 1536000 -> "1,5 MB" */

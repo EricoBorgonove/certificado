@@ -92,6 +92,19 @@ export function normalizeCourse(input) {
   return course;
 }
 
+const SIGNUP_LIMITS = { schedule: 160, address: 200, price: 120, signup_note: 300 };
+
+/** The texts of the sign-up page. To open it, only the note may be empty. */
+export function normalizeSignup(input) {
+  const signup = { signup_open: input?.signup_open === true ? 1 : 0 };
+  for (const [field, limit] of Object.entries(SIGNUP_LIMITS)) {
+    signup[field] = cleanText(input?.[field]);
+    if (signup[field].length > limit) throw new CertificateError("TEXTO_LONGO", 400, field);
+    if (signup.signup_open && !signup[field] && field !== "signup_note") throw new CertificateError("CAMPO_OBRIGATORIO", 400, field);
+  }
+  return signup;
+}
+
 export function normalizeName(value) {
   const name = cleanText(value);
   if (!name) throw new CertificateError("CAMPO_OBRIGATORIO", 400, "name");

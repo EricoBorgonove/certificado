@@ -38,6 +38,9 @@ painel; com o e-mail e a senha do aluno, a área dele. As permissões são separ
    - **Ele se cadastra** em `/cadastro` e espera a sua aprovação. Matricular também aprova. Quem não confirma o
      e-mail em 7 dias sai do cadastro.
 2. **Curso**: crie o curso e inclua os alunos, já cadastrados ou colando a lista.
+   - **Página de inscrição** (`/inscricao/1`, com o número do curso): preencha horário, endereço e preço no painel do
+     curso e marque **Inscrições abertas**. Quem se inscreve confirma o e-mail e entra como pré-matriculado.
+     Mudar para Matriculado também aprova o cadastro. Ela fecha sozinha depois da data do curso.
 3. **Situação** da matrícula: Pré-matriculado (ainda não pagou), Matriculado, Finalizado ou Cancelado.
 4. **Chamada**: uma por dia de aula, com os matriculados e finalizados.
 5. **Materiais**: arquivos de até 25 MB ou links, por curso. O aluno matriculado ou finalizado vê na área dele,

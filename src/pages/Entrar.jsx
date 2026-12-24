@@ -17,6 +17,8 @@ export default function Entrar() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   useTitle(t.studentTitle);
+  // Back to the sign-up page of a course, when the login came from there.
+  const studentPage = location.state?.studentPage || "/aluno";
   const adminPage = location.state?.from?.pathname || "/admin";
 
   useEffect(() => {
@@ -27,12 +29,12 @@ export default function Entrar() {
     }
     let active = true;
     studentApi().then((data) => {
-      if (active && data.authenticated) navigate("/aluno", { replace: true });
+      if (active && data.authenticated) navigate(studentPage, { replace: true });
     });
     return () => {
       active = false;
     };
-  }, [isLoading, isAuthenticated, navigate, adminPage]);
+  }, [isLoading, isAuthenticated, navigate, adminPage, studentPage]);
 
   async function enter(event) {
     event.preventDefault();
@@ -40,7 +42,7 @@ export default function Entrar() {
     const result = await signIn(login, password);
     setBusy(false);
     if (!result.ok) setError(t.loginErrors[result.error] ?? t.errorText);
-    else if (result.role === "student") navigate("/aluno", { replace: true });
+    else if (result.role === "student") navigate(studentPage, { replace: true });
   }
 
   async function askCode(event) {
