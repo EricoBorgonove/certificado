@@ -15,6 +15,13 @@ export default function SignupSettings({ course, publicUrl, busy, run, setNotice
     ...Object.fromEntries(FIELDS.map(({ key }) => [key, course[key]])),
   }));
   const path = `/inscricao/${course.id}`;
+  const hidden = Boolean(course.hidden);
+  const filled = Boolean(course.schedule && course.address && course.price);
+
+  const toggleHome = () =>
+    run(`cursos/${course.id}/visibilidade`, { method: "PUT", body: { hidden: !hidden } }, () =>
+      hidden ? "O curso voltou para a página inicial do site." : "Curso oculto da página inicial do site.",
+    );
 
   async function save(event) {
     event.preventDefault();
@@ -55,6 +62,13 @@ export default function SignupSettings({ course, publicUrl, busy, run, setNotice
           )}
         </div>
       </form>
+      <div className="ui-actions border-t border-slate-700 pt-5">
+        <Button variant="secondary" disabled={busy} onClick={toggleHome}>{hidden ? "Mostrar na página inicial" : "Ocultar da página inicial"}</Button>
+        <p className="ui-muted">
+          {hidden && "Oculto: o curso não aparece na página inicial do site. O link da inscrição continua valendo."}
+          {!hidden && (filled ? "O curso aparece na página inicial do site até a data dele." : "Para aparecer na página inicial do site, preencha horário, local e preço e salve.")}
+        </p>
+      </div>
     </Panel>
   );
 }
