@@ -11,7 +11,7 @@ export function createMemoryCertificates() {
   const participant = (id) => participants.find((item) => item.id === id);
   const student = (id) => students.find((item) => item.id === id);
   // The enrollment with the student's name and e-mail, as the SQL join returns it.
-  const joined = (item) => item && { ...item, name: student(item.student_id).name, email: student(item.student_id).email };
+  const joined = (item) => item && { ...item, name: student(item.student_id).name, email: student(item.student_id).email, has_password: student(item.student_id).password_hash ? 1 : 0 };
 
   return {
     async listCourses() {
@@ -99,17 +99,27 @@ export function createMemoryCertificates() {
       }));
     },
     async findStudent(id) {
-      return copy(student(id));
+      const found = student(id);
+      return found ? { ...found, has_password: found.password_hash ? 1 : 0 } : null;
     },
     async findStudentByEmail(email) {
       return copy(students.find((item) => item.email && item.email === email));
     },
-    async insertStudent({ name, email }) {
-      students.push({ id: nextId, name, email, password_hash: null });
+    async insertStudent({ name, email, approval = "approved" }) {
+      students.push({ id: nextId, name, email, approval, password_hash: null, accepted_at: null });
       return nextId++;
     },
     async updateStudent(id, { name, email }) {
       Object.assign(student(id), { name, email });
+    },
+    async updateProfile(id, profile) {
+      Object.assign(student(id), profile);
+    },
+    async setAccepted(id, acceptedAt) {
+      student(id).accepted_at = acceptedAt;
+    },
+    async approveStudent(id) {
+      student(id).approval = "approved";
     },
     async deleteStudent(id) {
       if (participants.some((item) => item.student_id === id)) return false;

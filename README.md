@@ -31,8 +31,12 @@ matrícula; quem estava presente ganha a chamada do dia do curso.
 O login é um só, em `/entrar` ("Área do aluno" no menu). Com o usuário e a senha do admin do site, abre o
 painel; com o e-mail e a senha do aluno, a área dele. As permissões são separadas no servidor.
 
-1. **Alunos** (`/admin/alunos`): o cadastro, com nome e e-mail. A senha é criada pelo aluno, pelo link do
-   convite ou de "Primeiro acesso ou esqueci a senha". Os dois dependem do envio de e-mail.
+1. **Alunos** (`/admin/alunos`). Há três entradas, e em todas o aluno confirma o e-mail com um código e cria a senha:
+   - **Você cadastra** todos os dados, em **Novo aluno**.
+   - **Você pré-cadastra** só nome e e-mail, na página do curso: ele entra como pré-matriculado, recebe o convite
+     e completa os dados.
+   - **Ele se cadastra** em `/cadastro` e espera a sua aprovação. Matricular também aprova. Quem não confirma o
+     e-mail em 7 dias sai do cadastro.
 2. **Curso**: crie o curso e inclua os alunos, já cadastrados ou colando a lista.
 3. **Situação** da matrícula: Pré-matriculado (ainda não pagou), Matriculado, Finalizado ou Cancelado.
 4. **Chamada**: uma por dia de aula, com os matriculados e finalizados.
@@ -41,7 +45,8 @@ painel; com o e-mail e a senha do aluno, a área dele. As permissões são separ
 - **Código**: `IEC-2027-7K4M9Q`. O final é aleatório, para ninguém listar a turma trocando o número.
 - **E-mail**: na lista, escreva `Ana Souza; ana@exemplo.com`. Envie um teste para você e depois
   para a turma. Cada aluno recebe o link e o PDF; quem já recebeu não entra no próximo envio.
-- **Privacidade**: o banco guarda o nome e o e-mail do aluno; o e-mail só aparece no painel e para o próprio aluno. A página pública mostra o que está no
+- **Campos do cadastro**: a lista e os obrigatórios ficam em `shared/profile.js`.
+- **Privacidade**: o banco guarda os dados pessoais do aluno, que só aparecem para ele e no painel. A página pública mostra o que está no
   certificado e não aparece em buscadores.
 - **Cancelar**: a página passa a dizer que o certificado não vale mais. O código não é reutilizado.
 - **Assinatura**: enviada pelo painel e guardada no banco. Não coloque a imagem neste repositório,

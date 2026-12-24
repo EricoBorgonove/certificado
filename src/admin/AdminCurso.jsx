@@ -15,7 +15,8 @@ export default function AdminCurso() {
   const [notice, setNotice] = useState(null);
   const [names, setNames] = useState("");
   const [busy, setBusy] = useState(false);
-  const [newStatus, setNewStatus] = useState("enrolled");
+  const [newStatus, setNewStatus] = useState("pending");
+  const [inviting, setInviting] = useState(true);
   const [students, setStudents] = useState([]);
   const [chosen, setChosen] = useState("");
   const [revoking, setRevoking] = useState(null);
@@ -79,12 +80,27 @@ export default function AdminCurso() {
 
   async function addNames(event) {
     event.preventDefault();
-    const before = participants.length;
-    const result = await run(`cursos/${course.id}/alunos`, { method: "POST", body: { names: names.split("\n"), status: newStatus } }, (data) => {
-      const added = data.participants.length - before;
-      return added === 1 ? "1 aluno adicionado." : `${added} alunos adicionados.`;
-    });
-    if (result.ok) setNames("");
+    const known = new Set(participants.map((person) => person.id));
+    const result = await run(`cursos/${course.id}/alunos`, { method: "POST", body: { names: names.split("\n"), status: newStatus } });
+    if (!result.ok) return;
+    setNames("");
+    const added = result.data.participants.filter((person) => !known.has(person.id));
+    const summary = added.length === 1 ? "1 aluno incluído." : `${added.length} alunos incluídos.`;
+    const toInvite = inviting && emailEnabled ? added.filter((person) => person.email && !person.has_password) : [];
+    setBusy(true);
+    let sent = 0;
+    for (const person of toInvite) {
+      setNotice({ text: `${summary} Enviando convite ${sent + 1} de ${toInvite.length}…` });
+      const invited = await api(`alunos/${person.student_id}/convite`, { method: "POST" });
+      if (!invited.ok) {
+        setNotice({ tone: "error", text: `${summary} ${sent} de ${toInvite.length} convites enviados. Parou em ${person.name}: ${invited.message} Reenvie pelo cadastro de alunos.` });
+        setBusy(false);
+        return;
+      }
+      sent += 1;
+    }
+    setBusy(false);
+    setNotice({ text: sent > 0 ? `${summary} ${sent === 1 ? "1 convite enviado" : `${sent} convites enviados`} por e-mail.` : summary });
   }
 
   async function saveSignature(event) {
@@ -171,6 +187,12 @@ export default function AdminCurso() {
             <label htmlFor={namesId}>Alunos novos</label>
             <Textarea id={namesId} rows={4} value={names} onChange={(event) => setNames(event.target.value)} aria-describedby={`${namesId}-help`} />
             <p id={`${namesId}-help`} className="ui-muted">Um aluno por linha: o nome completo, como deve sair no certificado, e o e-mail. Exemplo: Ana Souza; ana@exemplo.com. O e-mail é o login do aluno.</p>
+            {emailEnabled && (
+              <label className="flex cursor-pointer items-center gap-3">
+                <input type="checkbox" className="h-5 w-5" checked={inviting} onChange={(event) => setInviting(event.target.checked)} />
+                Enviar por e-mail o convite para criar a senha e completar os dados
+              </label>
+            )}
           </div>
           <Button type="submit" variant="secondary" className="w-fit" disabled={busy || !names.trim()}>Cadastrar e incluir</Button>
         </form>

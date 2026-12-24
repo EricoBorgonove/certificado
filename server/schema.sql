@@ -22,7 +22,8 @@ CREATE TABLE IF NOT EXISTS cert_courses (
   PRIMARY KEY (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- One row per person, whatever the number of courses.
+-- One row per person, whatever the number of courses. The personal data is in
+-- STUDENT_COLUMNS (repository.js), added to this table right after it is created.
 CREATE TABLE IF NOT EXISTS cert_students (
   id INT UNSIGNED NOT NULL AUTO_INCREMENT,
   name VARCHAR(120) NOT NULL,

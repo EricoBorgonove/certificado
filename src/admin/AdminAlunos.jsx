@@ -1,21 +1,19 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
-import { Button, Dialog, EmptyState, Field, Notice, PageTemplate, Panel, Table, TableContainer } from "@borgonove/ui";
+import { Link, useLocation } from "react-router-dom";
+import { Badge, Button, Dialog, EmptyState, Field, Notice, PageTemplate, Panel, Table, TableContainer } from "@borgonove/ui";
 import { useTitle } from "../text";
 import { STATUS } from "./status";
 import { useCertificatesApi } from "./useCertificatesApi";
 
-const EMPTY = { name: "", email: "" };
 const plain = (text) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
 export default function AdminAlunos() {
   const api = useCertificatesApi();
   const [data, setData] = useState(null);
-  const [notice, setNotice] = useState(null);
+  const { state } = useLocation();
+  const [notice, setNotice] = useState(state?.notice ?? null);
   const [search, setSearch] = useState("");
-  // The student in the form: without id, a new one.
-  const [editing, setEditing] = useState(null);
-  const [formError, setFormError] = useState("");
+  const [removing, setRemoving] = useState(null);
   const [busy, setBusy] = useState(false);
   useTitle("Alunos");
 
@@ -40,36 +38,24 @@ export default function AdminAlunos() {
     return result;
   }
 
-  async function save(event) {
-    event.preventDefault();
-    const { id, name, email } = editing;
-    const result = await run(id ? `alunos/${id}` : "alunos", { method: id ? "PUT" : "POST", body: { name, email } }, `${name.trim()} salvo.`);
-    if (result.ok) setEditing(null);
-    else setFormError(result.message);
-  }
-
-  function open(student) {
-    setFormError("");
-    setEditing({ ...student, email: student.email ?? "" });
-  }
-
   const students = (data?.students ?? []).filter((student) => plain(`${student.name} ${student.email ?? ""}`).includes(plain(search.trim())));
-  const original = editing?.id && data.students.find((student) => student.id === editing.id);
+  const waiting = (data?.students ?? []).filter((student) => student.approval === "waiting" && student.has_password).length;
 
   return (
     <PageTemplate
       breadcrumbs={[{ label: "Cursos", to: "/admin" }, { label: "Alunos" }]}
       title="Alunos"
       description="O cadastro de cada aluno. A matrícula em um curso é feita na página do curso."
-      actions={<Button onClick={() => open(EMPTY)}>Novo aluno</Button>}
+      actions={<Button to="/admin/alunos/novo">Novo aluno</Button>}
     >
-      {notice && !editing && <Notice tone={notice.tone}>{notice.text}</Notice>}
+      {notice && <Notice tone={notice.tone}>{notice.text}</Notice>}
+      {waiting > 0 && <Notice>{waiting === 1 ? "1 cadastro aguarda" : `${waiting} cadastros aguardam`} a sua aprovação.</Notice>}
       {!data && !notice && <p role="status">Carregando os alunos…</p>}
       {data?.students.length === 0 && <EmptyState title="Nenhum aluno cadastrado" description="Cadastre aqui ou cole a lista da turma na página do curso." />}
       {data?.students.length > 0 && (
         <Panel>
           <Field label="Procurar por nome ou e-mail" type="search" value={search} onChange={(event) => setSearch(event.target.value)} />
-          <p className="ui-muted">O convite leva o link para o aluno criar a senha. Ele também consegue sozinho, em “Primeiro acesso ou esqueci a senha”.</p>
+          <p className="ui-muted">O convite leva um código para o aluno criar a senha e completar os dados. Quem se cadastra sozinho aparece aqui para a sua aprovação.</p>
           <TableContainer>
             <Table className="text-left text-sm">
               <thead>
@@ -95,12 +81,17 @@ export default function AdminAlunos() {
                         </span>
                       ))}
                     </td>
-                    <td className="p-3 whitespace-nowrap">{student.has_password ? "Senha criada" : "Sem senha"}</td>
+                    <td className="p-3 whitespace-nowrap">
+                      {student.approval === "waiting" && <Badge>Aguarda aprovação</Badge>}
+                      <span className="block">{student.has_password ? "E-mail validado" : "E-mail não validado"}</span>
+                      <span className="ui-muted block">{student.complete ? "Dados completos" : "Dados incompletos"}</span>
+                    </td>
                     <td className="p-3">
                       <div className="flex gap-4 whitespace-nowrap">
-                        <button type="button" className="py-2 underline" onClick={() => open(student)}>Editar</button>
+                        {student.approval === "waiting" && <button type="button" className="py-2 underline" disabled={busy} onClick={() => run(`alunos/${student.id}/aprovar`, { method: "POST" }, `Cadastro de ${student.name} aprovado.`)}>Aprovar</button>}
+                        <Link className="py-2 underline" to={`/admin/alunos/${student.id}`}>Abrir cadastro</Link>
                         {data.emailEnabled && student.email && !student.has_password && <button type="button" className="py-2 underline" disabled={busy} onClick={() => run(`alunos/${student.id}/convite`, { method: "POST" }, `Convite enviado para ${student.email}.`)}>Enviar convite</button>}
-                        {student.courses.length === 0 && <button type="button" className="py-2 underline" disabled={busy} onClick={() => run(`alunos/${student.id}`, { method: "DELETE" }, `${student.name} saiu do cadastro.`)}>Remover</button>}
+                        {student.courses.length === 0 && <button type="button" className="py-2 underline" disabled={busy} onClick={() => setRemoving(student)}>Remover</button>}
                       </div>
                     </td>
                   </tr>
@@ -111,21 +102,18 @@ export default function AdminAlunos() {
           {students.length === 0 && <p role="status">Nenhum aluno encontrado.</p>}
         </Panel>
       )}
-      {editing && (
-        <Dialog open title={editing.id ? "Editar aluno" : "Novo aluno"} onClose={() => setEditing(null)}>
-          <form className="grid gap-4" onSubmit={save}>
-            {formError && <Notice tone="error">{formError}</Notice>}
-            <Field label="Nome completo" hint="Como deve sair no certificado." value={editing.name} maxLength={120} required onChange={(event) => setEditing({ ...editing, name: event.target.value })} />
-            <Field
-              label="E-mail"
-              type="email"
-              hint={original?.has_password ? "Se mudar o e-mail, o aluno precisa criar a senha de novo." : "É o login do aluno. Sem e-mail, ele não acessa a área."}
-              value={editing.email}
-              maxLength={254}
-              onChange={(event) => setEditing({ ...editing, email: event.target.value })}
-            />
-            <Button type="submit" className="w-fit" disabled={busy}>Salvar</Button>
-          </form>
+      {removing && (
+        <Dialog open title={`Remover ${removing.name}?`} onClose={() => setRemoving(null)}>
+          <p className="ui-muted mb-4">Os dados do aluno são apagados e não podem ser recuperados.</p>
+          <Button
+            disabled={busy}
+            onClick={async () => {
+              await run(`alunos/${removing.id}`, { method: "DELETE" }, `${removing.name} saiu do cadastro.`);
+              setRemoving(null);
+            }}
+          >
+            Remover aluno
+          </Button>
         </Dialog>
       )}
     </PageTemplate>

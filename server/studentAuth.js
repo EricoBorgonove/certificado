@@ -1,8 +1,8 @@
 import { hashPassword, hashToken, randomToken } from "./auth.js";
 import { fail } from "./adminAuth.js";
-import { buildPasswordEmail } from "./email.js";
+import { buildAccessEmail } from "./email.js";
 import { createRateLimiter } from "./rateLimit.js";
-import { CertificateError, normalizeEmail, normalizePassword } from "./rules.js";
+import { CertificateError, createAccessCode, normalizeAccessCode, normalizeEmail, normalizeName, normalizePassword } from "./rules.js";
 import { isAllowedOrigin } from "./security.js";
 
 // Its own cookie and tables: a student session never opens the admin.
@@ -42,9 +42,9 @@ export function createStudentSessions({ repository, production = false, now = Da
 }
 
 /**
- * Password of the student, always created by the student: through the link of
- * the invitation or of "first access or forgot my password". Returns
- * `invite`, used by the admin. The login itself is in adminAuth.js.
+ * Sign-up and password of the student. The password is always created by the
+ * student, with a code sent by e-mail, which also confirms the address: in the
+ * invitation, the sign-up or the recovery. Returns `invite`, for the admin. The login itself is in adminAuth.js.
  */
 export function registerStudentPassword(app, options) {
   const {
@@ -57,20 +57,24 @@ export function registerStudentPassword(app, options) {
     now = Date.now,
     // Loose per address (IP): a whole class shares one network.
     requestIpLimit = { limit: 60, windowMs: WINDOW_MS },
+    signupIpLimit = { limit: 30, windowMs: WINDOW_MS },
     requestEmailLimit = { limit: 4, windowMs: WINDOW_MS },
     logError,
   } = options;
   const requestsByIp = createRateLimiter({ ...requestIpLimit, now });
+  const signupsByIp = createRateLimiter({ ...signupIpLimit, now });
   const requestsByEmail = createRateLimiter({ ...requestEmailLimit, now });
   const resetsByIp = createRateLimiter({ ...requestIpLimit, now });
 
-  async function sendLink(student, { validity, validityMs, invitation }) {
-    const token = randomToken();
-    await repository.savePasswordToken({ tokenHash: hashToken(token), studentId: student.id, expiresAtMs: now() + validityMs });
-    // After "#" the token does not reach server logs.
-    const url = `${publicUrl}/senha#${token}`;
-    await mailer.sendMail(buildPasswordEmail({ name: student.name, email: student.email, url, validity, invitation, ...mail }));
+  async function sendCode(student, kind, { validity, validityMs }) {
+    const code = createAccessCode();
+    await repository.savePasswordToken({ tokenHash: hashToken(normalizeAccessCode(code)), studentId: student.id, expiresAtMs: now() + validityMs });
+    // After "#" the code does not reach server logs.
+    const url = `${publicUrl}/senha#${code}`;
+    await mailer.sendMail(buildAccessEmail({ kind, name: student.name, email: student.email, code, url, validity, ...mail }));
   }
+  const ONE_HOUR = { validity: "1 hora", validityMs: HOUR_MS };
+  const ONE_WEEK = { validity: "7 dias", validityMs: 7 * 24 * HOUR_MS };
 
   const originGuard = async (request, reply) => {
     if (!isAllowedOrigin(request.headers, { allowedOrigins })) return fail(reply, 403, "ORIGEM_INVALIDA");
@@ -85,21 +89,37 @@ export function registerStudentPassword(app, options) {
     // server: neither the text nor the time tells who is a student.
     const student = await repository.findStudentByEmail(email);
     if (student) {
-      sendLink(student, { validity: "1 hora", validityMs: HOUR_MS }).catch((error) =>
-        logError(request, error, "Falha ao enviar o link de senha do aluno"),
-      );
+      sendCode(student, "password", ONE_HOUR).catch((error) => logError(request, error, "Falha ao enviar o código de senha do aluno"));
     }
+    return { ok: true };
+  });
+
+  /** Sign-up by the student: waits for the admin's approval. */
+  app.post(`${STUDENT_PATH}/cadastro/novo`, { preHandler: originGuard }, async (request) => {
+    if (!mailer) throw new CertificateError("EMAIL_DESLIGADO", 503);
+    const name = normalizeName(request.body?.name);
+    const email = normalizeEmail(request.body?.email);
+    if (!email) throw new CertificateError("CAMPO_OBRIGATORIO", 400, "email");
+    if (!signupsByIp.hit(request.ip) || !requestsByEmail.hit(email)) throw new CertificateError("MUITAS_TENTATIVAS", 429);
+    // Whoever is already registered gets the code of the password instead.
+    const known = await repository.findStudentByEmail(email);
+    const send = async () => {
+      if (known) return sendCode(known, "password", ONE_HOUR);
+      const id = await repository.insertStudent({ name, email, approval: "waiting" });
+      return sendCode({ id, name, email }, "signup", ONE_HOUR);
+    };
+    send().catch((error) => logError(request, error, "Falha no cadastro pelo aluno"));
     return { ok: true };
   });
 
   app.post(`${STUDENT_PATH}/senha`, { preHandler: originGuard }, async (request, reply) => {
     if (!resetsByIp.hit(request.ip)) throw new CertificateError("MUITAS_TENTATIVAS", 429);
-    // Checked first: a password that is too short must not use up the link.
+    // Checked first: a password that is too short must not use up the code.
     const password = normalizePassword(request.body?.password);
-    const studentId = await repository.takePasswordToken(hashToken(String(request.body?.token ?? "")), now());
-    if (!studentId) throw new CertificateError("LINK_INVALIDO", 410);
+    const studentId = await repository.takePasswordToken(hashToken(normalizeAccessCode(request.body?.code)), now());
+    if (!studentId) throw new CertificateError("CODIGO_INVALIDO", 410, "code");
     await repository.setStudentPassword(studentId, await hashPassword(password));
-    // Ends other sessions and links: whoever knew the old password is out.
+    // Ends other sessions and codes: whoever knew the old password is out.
     await repository.clearStudentAccess(studentId);
     await students.open(reply, studentId);
     return { ok: true };
@@ -115,7 +135,7 @@ export function registerStudentPassword(app, options) {
       if (!mailer) throw new CertificateError("EMAIL_DESLIGADO", 503);
       if (!student.email) throw new CertificateError("SEM_EMAIL", 409);
       try {
-        await sendLink(student, { validity: "7 dias", validityMs: 7 * 24 * HOUR_MS, invitation: true });
+        await sendCode(student, "invitation", ONE_WEEK);
       } catch (error) {
         logError(request, error, "Falha ao enviar o convite do aluno");
         throw new CertificateError("ERRO_ENVIO", 502);

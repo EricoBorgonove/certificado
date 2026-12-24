@@ -13,23 +13,58 @@ ${body}
 </body>
 </html>`;
 
-/** The link to create or change the password of the student area. */
-export function buildPasswordEmail({ name, email, url, validity, invitation = false, from, replyTo }) {
-  const firstName = name.split(" ")[0];
-  const intro = invitation
-    ? "Seu cadastro na Borgonove Tech está pronto. Crie a sua senha para ver seus cursos e certificados na área do aluno."
-    : "Use o link para criar ou trocar a sua senha da área do aluno.";
-  const help = `O link vale por ${validity} e só pode ser usado uma vez. Se você não esperava este e-mail, ignore.`;
+const ACCESS_TEXTS = {
+  invitation: {
+    subject: "Complete seu cadastro na Borgonove Tech",
+    intro: "Seu cadastro na Borgonove Tech foi iniciado. Crie a sua senha com o código abaixo e complete os seus dados.",
+  },
+  signup: {
+    subject: "Confirme seu e-mail na Borgonove Tech",
+    intro: "Use o código abaixo para confirmar o seu e-mail e criar a sua senha.",
+  },
+  password: {
+    subject: "Código para criar a sua senha",
+    intro: "Use o código abaixo para criar ou trocar a sua senha da área do aluno.",
+  },
+};
+
+/**
+ * The code to create a password; `kind` is a key of ACCESS_TEXTS. The name is
+ * left out of "signup": there, whoever typed the address also typed the name.
+ */
+export function buildAccessEmail({ kind, name, email, code, url, validity, from, replyTo }) {
+  const { subject, intro } = ACCESS_TEXTS[kind];
+  const hello = kind === "signup" ? "Olá!" : `Olá, ${name.split(" ")[0]}!`;
+  const help = `O código vale por ${validity} e só pode ser usado uma vez. Se você não esperava este e-mail, ignore.`;
   return {
     from: { name: "Borgonove Tech", address: from },
-    to: { name, address: email },
+    to: email,
     replyTo,
-    subject: invitation ? "Seu acesso à área do aluno" : "Crie a sua senha da área do aluno",
-    text: `Olá, ${firstName}!\n\n${intro}\n\n${url}\n\n${help}\n\nBorgonove Tech\n`,
-    html: layout(`<p style="margin:0 0 16px">Olá, ${escapeHtml(firstName)}!</p>
+    subject,
+    text: `${hello}\n\n${intro}\n\nCódigo: ${code}\n\n${url}\n\n${help}\n\nBorgonove Tech\n`,
+    html: layout(`<p style="margin:0 0 16px">${escapeHtml(hello)}</p>
 <p style="margin:0 0 24px">${intro}</p>
+<p style="margin:0 0 24px;font-size:30px;font-weight:bold;letter-spacing:4px">${code}</p>
 <p style="margin:0 0 24px"><a href="${escapeHtml(url)}" style="display:inline-block;padding:12px 24px;background:#0f172a;color:#ffffff;border-radius:8px;text-decoration:none;font-weight:bold">Criar senha</a></p>
 <p style="margin:0 0 16px">${help}</p>
+<p style="margin:0;color:#475569;font-size:14px">Borgonove Tech</p>`),
+    envelope: { from, to: email },
+  };
+}
+
+/** Tells who signed up alone that the admin approved. */
+export function buildApprovalEmail({ name, email, url, from, replyTo }) {
+  const hello = `Olá, ${name.split(" ")[0]}!`;
+  const intro = "Seu cadastro na Borgonove Tech foi aprovado. Seus cursos e certificados vão aparecer na área do aluno.";
+  return {
+    from: { name: "Borgonove Tech", address: from },
+    to: email,
+    replyTo,
+    subject: "Seu cadastro foi aprovado",
+    text: `${hello}\n\n${intro}\n\n${url}\n\nBorgonove Tech\n`,
+    html: layout(`<p style="margin:0 0 16px">${escapeHtml(hello)}</p>
+<p style="margin:0 0 24px">${intro}</p>
+<p style="margin:0 0 24px"><a href="${escapeHtml(url)}" style="display:inline-block;padding:12px 24px;background:#0f172a;color:#ffffff;border-radius:8px;text-decoration:none;font-weight:bold">Abrir a área do aluno</a></p>
 <p style="margin:0;color:#475569;font-size:14px">Borgonove Tech</p>`),
     envelope: { from, to: email },
   };

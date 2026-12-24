@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { beforeEach, describe, test } from "node:test";
 import bcrypt from "bcryptjs";
 import { buildCertificatesApp } from "../server/app.js";
+import { isValidCpf, normalizeProfile } from "../server/profile.js";
 import { CODE_PATTERN, createCode, longDate, normalizeCode, normalizeCourse, parseStudentLine } from "../server/rules.js";
 import { schemaStatements } from "../server/repository.js";
 import { createMemoryAuth, createMemoryCertificates } from "./memoryRepository.mjs";
@@ -55,6 +56,19 @@ describe("regras", () => {
     assert.deepEqual(parseStudentLine("Ana  Souza"), { name: "Ana Souza", email: null });
     assert.throws(() => parseStudentLine("Ana Souza; ana@exemplo"), (error) => error.code === "EMAIL_INVALIDO");
     assert.throws(() => parseStudentLine("ana@exemplo.com"), (error) => error.field === "name");
+  });
+
+  test("valida CPF, telefone, CEP, estado e data de nascimento", () => {
+    // Made-up number with valid check digits.
+    assert.ok(isValidCpf("12345678909"));
+    for (const cpf of ["12345678900", "11111111111", "123"]) assert.equal(isValidCpf(cpf), false);
+    const options = { today: "2027-01-08" };
+    const saved = normalizeProfile({ cpf: "123.456.789-09", phone: "+55 (92) 91234-5678", zip: "69000-000", state: "am", birth_date: "2000-02-29" }, options);
+    assert.deepEqual([saved.cpf, saved.phone, saved.zip, saved.state, saved.birth_date, saved.city], ["12345678909", "92912345678", "69000000", "AM", "2000-02-29", null]);
+    for (const [field, value] of [["cpf", "123.456.789-00"], ["phone", "1234"], ["phone2", "0"], ["zip", "69"], ["state", "XX"], ["birth_date", "2027-01-08"], ["city", "a".repeat(81)]]) {
+      assert.throws(() => normalizeProfile({ [field]: value }, options), (error) => error.field === field);
+    }
+    assert.throws(() => normalizeProfile({}, { ...options, complete: true }), (error) => error.code === "CAMPO_OBRIGATORIO");
   });
 
   test("o esquema cria só as tabelas dos certificados", () => {
@@ -239,19 +253,19 @@ describe("API", () => {
     return app.inject({ method: "POST", url: "/api/entrar", headers: { host: HOST, origin: `https://${HOST}` }, payload: { username, password } });
   }
 
-  async function askLink(email) {
+  async function askCode(email) {
     const before = mailer.sent.length;
     const response = await student("POST", "/senha/pedir", { email });
     // The message goes out after the answer.
     await new Promise((resolve) => setImmediate(resolve));
-    return { response, token: mailer.sent.length > before ? mailer.sent.at(-1).text.match(/\/senha#(\S+)/)[1] : null };
+    return { response, code: mailer.sent.length > before ? mailer.sent.at(-1).text.match(/Código: (\S+)/)[1] : null };
   }
   async function createPassword(email, password = "senha-da-ana") {
-    const { token } = await askLink(email);
-    return cookieOf(await student("POST", "/senha", { token, password }));
+    const { code } = await askCode(email);
+    return cookieOf(await student("POST", "/senha", { code, password }));
   }
 
-  test("o aluno cria a senha pelo link, entra no mesmo login e vê só os próprios cursos", async () => {
+  test("o aluno cria a senha pelo código, entra no mesmo login e vê só os próprios cursos", async () => {
     const { course, participants } = await courseWith(["Ana Souza; ana@exemplo.com", "Bruno Lima; bruno@exemplo.com"]);
     assert.equal((await signIn("ana@exemplo.com", "senha-da-ana")).statusCode, 401);
     await createPassword("Ana@Exemplo.com ");
@@ -260,7 +274,7 @@ describe("API", () => {
     assert.deepEqual(login.json(), { ok: true, role: "student" });
     const ana = { cookie: cookieOf(login) };
     const area = (await student("GET", "", undefined, ana)).json();
-    assert.deepEqual([area.name, area.courses.map((item) => [item.course, item.status, item.code])], ["Ana Souza", [[COURSE.name, "enrolled", undefined]]]);
+    assert.deepEqual([area.student.name, area.courses.map((item) => [item.course, item.status, item.code])], ["Ana Souza", [[COURSE.name, "enrolled", undefined]]]);
 
     await call("PATCH", `matriculas/${participants[0].id}`, { status: "finished" });
     const { code } = (await call("POST", `cursos/${course.id}/emitir`)).json().participants[0];
@@ -282,41 +296,41 @@ describe("API", () => {
     assert.equal((await signIn("erico", PASSWORD)).json().role, "admin");
   });
 
-  test("pedir o link não revela se o e-mail está cadastrado", async () => {
+  test("pedir o código não revela se o e-mail está cadastrado", async () => {
     await courseWith(["Ana Souza; ana@exemplo.com"]);
-    const known = await askLink("ana@exemplo.com");
-    const unknown = await askLink("outra@exemplo.com");
+    const known = await askCode("ana@exemplo.com");
+    const unknown = await askCode("outra@exemplo.com");
     mailer.failure = new Error("recusado");
-    const failed = await askLink("ana@exemplo.com");
+    const failed = await askCode("ana@exemplo.com");
     for (const { response } of [known, unknown, failed]) assert.deepEqual([response.statusCode, response.json()], [200, { ok: true }]);
-    assert.ok(known.token);
-    assert.equal(unknown.token, null);
+    assert.ok(known.code);
+    assert.equal(unknown.code, null);
     assert.equal((await student("POST", "/senha/pedir", { email: "ana@exemplo.com" }, { origin: "https://outro.com" })).statusCode, 403);
-    await askLink("ana@exemplo.com");
-    await askLink("ana@exemplo.com");
-    assert.equal((await askLink("ana@exemplo.com")).response.statusCode, 429);
+    await askCode("ana@exemplo.com");
+    await askCode("ana@exemplo.com");
+    assert.equal((await askCode("ana@exemplo.com")).response.statusCode, 429);
   });
 
-  test("o link vale uma vez e por 1 hora, e trocar a senha encerra as outras sessões", async () => {
+  test("o código vale uma vez e por 1 hora, e trocar a senha encerra as outras sessões", async () => {
     await courseWith(["Ana Souza; ana@exemplo.com"]);
     const old = { cookie: await createPassword("ana@exemplo.com") };
-    const save = async (token, password) => (await student("POST", "/senha", { token, password })).json();
+    const save = async (code, password) => (await student("POST", "/senha", { code, password })).json();
 
-    const { token } = await askLink("ana@exemplo.com");
-    assert.equal((await save(token, "curta")).error, "SENHA_CURTA");
-    assert.equal((await save(token, "é".repeat(37))).error, "SENHA_LONGA");
-    assert.equal((await save(token, "senha-nova-1")).ok, true);
-    assert.equal((await save(token, "senha-nova-2")).error, "LINK_INVALIDO");
+    const { code } = await askCode("ana@exemplo.com");
+    assert.equal((await save(code, "curta")).error, "SENHA_CURTA");
+    assert.equal((await save(code, "é".repeat(37))).error, "SENHA_LONGA");
+    assert.equal((await save(code, "senha-nova-1")).ok, true);
+    assert.equal((await save(code, "senha-nova-2")).error, "CODIGO_INVALIDO");
     assert.equal((await student("GET", "", undefined, old)).json().authenticated, false);
 
-    const late = await askLink("ana@exemplo.com");
+    const late = await askCode("ana@exemplo.com");
     clock += 60 * 60 * 1000;
-    assert.equal((await save(late.token, "senha-nova-3")).error, "LINK_INVALIDO");
+    assert.equal((await save(late.code, "senha-nova-3")).error, "CODIGO_INVALIDO");
   });
 
   test("cadastro: e-mail único, convite, e trocar o e-mail derruba o acesso antigo", async () => {
     const add = (name, email) => call("POST", "alunos", { name, email });
-    const [ana] = (await add("Ana Souza", "ana@exemplo.com")).json().students;
+    const ana = (await add("Ana Souza", "ana@exemplo.com")).json();
     assert.equal((await add("Outra Ana", "ANA@exemplo.com")).json().error, "EMAIL_EM_USO");
     assert.equal((await call("POST", `alunos/${ana.id}/convite`)).statusCode, 200);
     assert.match(mailer.sent.at(-1).text, /https:\/\/certificados\.borgonove\.com\/senha#/);
@@ -334,6 +348,60 @@ describe("API", () => {
     assert.equal((await call("DELETE", `alunos/${ana.id}`)).json().error, "ALUNO_COM_CURSO");
     await call("DELETE", `matriculas/${participants[0].id}`);
     assert.deepEqual((await call("DELETE", `alunos/${ana.id}`)).json().students, []);
+  });
+
+  const PROFILE = { cpf: "12345678909", birth_date: "2000-01-31", phone: "92912345678", zip: "69000000", street: "Rua Um", number: "10", district: "Centro", city: "Manaus", state: "AM" };
+
+  test("autocadastro: confirma o e-mail, completa os dados e espera a aprovação", async () => {
+    const signup = (name, email) => student("POST", "/cadastro/novo", { name, email });
+    assert.equal((await signup("", "ana@exemplo.com")).json().field, "name");
+    assert.deepEqual((await signup("Ana Souza", "ana@exemplo.com")).json(), { ok: true });
+    await new Promise((resolve) => setImmediate(resolve));
+    const code = mailer.sent.at(-1).text.match(/Código: (\S+)/)[1];
+    assert.ok(!mailer.sent.at(-1).text.includes("Ana"));
+    const ana = { cookie: cookieOf(await student("POST", "/senha", { code: code.toLowerCase().replace("-", " "), password: "senha-da-ana" })) };
+    let area = (await student("GET", "", undefined, ana)).json();
+    assert.deepEqual([area.approved, area.complete], [false, false]);
+
+    const save = async (data, headers = ana) => (await student("PUT", "/cadastro", data, headers)).json();
+    const data = { ...PROFILE, name: "Ana Maria Souza" };
+    assert.equal((await save({ ...data, accepted: true }, {})).error, "NAO_AUTENTICADO");
+    assert.equal((await save({ ...data, cpf: "", accepted: true })).field, "cpf");
+    assert.equal((await save(data)).error, "ACEITE_OBRIGATORIO");
+    assert.deepEqual(await save({ ...data, accepted: true, email: "outro@exemplo.com", approval: "approved" }), { ok: true });
+    area = (await student("GET", "", undefined, ana)).json();
+    assert.deepEqual([area.approved, area.complete, area.student.name, area.student.email], [false, true, "Ana Maria Souza", "ana@exemplo.com"]);
+
+    const list = (await call("GET", "alunos")).json().students;
+    assert.equal(list[0].approval, "waiting");
+    assert.ok(!JSON.stringify(list).includes(PROFILE.cpf));
+    assert.equal((await call("GET", `alunos/${list[0].id}`)).json().student.cpf, PROFILE.cpf);
+    await call("POST", `alunos/${list[0].id}/aprovar`);
+    assert.match(mailer.sent.at(-1).subject, /aprovado/);
+    assert.equal((await student("GET", "", undefined, ana)).json().approved, true);
+
+    // Signing up again with the same e-mail changes nothing: it sends the password code.
+    assert.deepEqual((await signup("Outro Nome", "ana@exemplo.com")).json(), { ok: true });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal((await call("GET", "alunos")).json().students.length, 1);
+    assert.match(mailer.sent.at(-1).subject, /senha/);
+  });
+
+  test("os dados pessoais não aparecem na validação, e o nome trava depois do certificado", async () => {
+    const { person } = await issueFor("Ana Souza; ana@exemplo.com");
+    const cookie = await createPassword("ana@exemplo.com");
+    const data = { ...PROFILE, accepted: true };
+    assert.equal((await student("PUT", "/cadastro", { ...data, name: "Outra" }, { cookie })).json().error, "NOME_BLOQUEADO");
+    assert.equal((await student("PUT", "/cadastro", { ...data, name: "Ana Souza" }, { cookie })).json().ok, true);
+    const shown = (await app.inject(`/api/certificados/${person.code}`)).body;
+    for (const value of [PROFILE.cpf, PROFILE.phone, PROFILE.birth_date, "exemplo.com", "Centro"]) assert.ok(!shown.includes(value));
+  });
+
+  test("matricular quem se cadastrou sozinho também aprova", async () => {
+    await student("POST", "/cadastro/novo", { name: "Ana Souza", email: "ana@exemplo.com" });
+    await new Promise((resolve) => setImmediate(resolve));
+    await courseWith(["Ana Souza; ana@exemplo.com"]);
+    assert.equal((await call("GET", "alunos")).json().students[0].approval, "approved");
   });
 
   test("chamada: só matriculados, um registro por dia, e finaliza quem foi a todas as aulas", async () => {

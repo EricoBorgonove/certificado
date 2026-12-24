@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Button, Field, Notice, PageTemplate, Panel } from "@borgonove/ui";
 import { useAdminAuth } from "../admin/useAdminAuth";
 import { studentApi } from "../studentApi";
@@ -14,7 +14,6 @@ export default function Entrar() {
   const [login, setLogin] = useState("");
   const [password, setPassword] = useState("");
   const [asking, setAsking] = useState(false);
-  const [sentTo, setSentTo] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   useTitle(t.studentTitle);
@@ -44,39 +43,35 @@ export default function Entrar() {
     else if (result.role === "student") navigate("/aluno", { replace: true });
   }
 
-  async function askLink(event) {
+  async function askCode(event) {
     event.preventDefault();
     setBusy(true);
     const result = await studentApi("/senha/pedir", { email: login });
     setBusy(false);
     setError(result.ok ? "" : (t.loginErrors[result.error] ?? t.errorText));
-    if (result.ok) setSentTo(login.trim());
+    if (result.ok) navigate("/senha", { state: { sentTo: login.trim() } });
   }
 
-  function show(asksLink) {
-    setAsking(asksLink);
-    setSentTo("");
+  function show(asksCode) {
+    setAsking(asksCode);
     setError("");
   }
 
   return (
     <PageTemplate eyebrow={t.eyebrow} title={t.studentTitle} description={asking ? t.askDescription : t.loginDescription}>
-      <Panel as="form" className="max-w-xl" onSubmit={asking ? askLink : enter} noValidate>
+      <Panel as="form" className="max-w-xl" onSubmit={asking ? askCode : enter} noValidate>
         {error && <Notice tone="error">{error}</Notice>}
-        {sentTo && <Notice>{t.linkSent(sentTo)}</Notice>}
-        {!sentTo && (
-          <Field
-            label={asking ? t.email : t.login}
-            value={login}
-            onChange={(event) => setLogin(event.target.value)}
-            // Not type="email": the admin's user name may not be an e-mail.
-            inputMode="email"
-            autoComplete="username"
-            autoCapitalize="none"
-            spellCheck={false}
-            maxLength={254}
-          />
-        )}
+        <Field
+          label={asking ? t.email : t.login}
+          value={login}
+          onChange={(event) => setLogin(event.target.value)}
+          // Not type="email": the admin's user name may not be an e-mail.
+          inputMode="email"
+          autoComplete="username"
+          autoCapitalize="none"
+          spellCheck={false}
+          maxLength={254}
+        />
         {!asking && (
           <Field
             label={t.password}
@@ -87,10 +82,15 @@ export default function Entrar() {
           />
         )}
         <div className="ui-actions">
-          {!sentTo && <Button type="submit" disabled={busy}>{asking ? t.askLink : t.enter}</Button>}
+          <Button type="submit" disabled={busy}>{asking ? t.askCode : t.enter}</Button>
           <Button variant="secondary" disabled={busy} onClick={() => show(!asking)}>{asking ? t.backToLogin : t.firstAccess}</Button>
         </div>
       </Panel>
+      {!asking && (
+        <p>
+          {t.noAccount} <Link className="underline" to="/cadastro">{t.signupTitle}</Link>
+        </p>
+      )}
     </PageTemplate>
   );
 }

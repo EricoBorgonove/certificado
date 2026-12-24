@@ -7,15 +7,23 @@ import { unavailableRepository } from "./db.js";
 import { nowAt } from "./time.js";
 import { createRateLimiter } from "./rateLimit.js";
 import { fail, registerAdminAuth } from "./adminAuth.js";
-import { securityHeaders } from "./security.js";
+import { isAllowedOrigin, securityHeaders } from "./security.js";
 import { renderCertificate } from "./pdf.js";
 import { createStudentSessions, registerStudentPassword } from "./studentAuth.js";
-import { buildCertificateEmail } from "./email.js";
+import { isProfileComplete, PROFILE_FIELDS } from "../shared/profile.js";
+import { buildApprovalEmail, buildCertificateEmail } from "./email.js";
+import { normalizeProfile } from "./profile.js";
 import { CertificateError, createCode, isValidDate, normalizeCode, normalizeCourse, normalizeEmail, normalizeName, normalizeStatus, parseId, parseSignature, parseStudentLine } from "./rules.js";
 
 const MAX_NAMES = 300;
 // Who is in the roll call.
 const IN_CLASS = new Set(["enrolled", "finished"]);
+
+function profileOf(student) {
+  const profile = { name: student.name, email: student.email, accepted_at: student.accepted_at };
+  for (const { key } of PROFILE_FIELDS) profile[key] = student[key];
+  return profile;
+}
 
 /** [{ date, present: [enrollment ids] }], one per class day. */
 function classesFrom(attendance) {
@@ -178,7 +186,34 @@ export async function buildCertificatesApp({
             linkedinOrganizationId,
           }),
       }));
-      return { ok: true, authenticated: true, name: current.name, email: current.email, courses };
+      return {
+        ok: true,
+        authenticated: true,
+        approved: current.approval === "approved",
+        complete: isProfileComplete(current),
+        nameLocked: courses.some((item) => item.code),
+        student: profileOf(current),
+        courses,
+      };
+    });
+
+    /** The student's own data. The e-mail, which is the login, is changed by the admin. */
+    scope.put("/api/aluno/cadastro", async (request, reply) => {
+      if (!isAllowedOrigin(request.headers, { allowedOrigins })) return fail(reply, 403, "ORIGEM_INVALIDA");
+      const current = await students.read(request);
+      if (!current) return fail(reply, 401, "NAO_AUTENTICADO");
+      const profile = normalizeProfile(request.body, { today: dbNow().slice(0, 10), complete: true });
+      const name = normalizeName(request.body?.name);
+      if (!current.accepted_at && request.body?.accepted !== true) throw new CertificateError("ACEITE_OBRIGATORIO", 400, "accepted");
+      if (name !== current.name) {
+        // The name is printed on the certificates already issued.
+        const issued = (await repository.listStudentCourses(current.id)).some((item) => item.code);
+        if (issued) throw new CertificateError("NOME_BLOQUEADO", 409, "name");
+        await repository.updateStudent(current.id, { name, email: current.email });
+      }
+      await repository.updateProfile(current.id, profile);
+      if (!current.accepted_at) await repository.setAccepted(current.id, dbNow());
+      return { ok: true };
     });
 
     const protectedRoutes = async (routes) => {
@@ -217,7 +252,25 @@ export async function buildCertificatesApp({
           await repository.clearStudentAccess(student.id);
         }
       }
-      const studentList = async () => ({ ok: true, students: await repository.listStudents(), emailEnabled: Boolean(mailer) });
+      /** The list leaves the personal data out: it is only on the student's own page. */
+      const studentList = async () => ({
+        ok: true,
+        emailEnabled: Boolean(mailer),
+        students: (await repository.listStudents()).map((item) => ({
+          id: item.id,
+          name: item.name,
+          email: item.email,
+          has_password: item.has_password,
+          approval: item.approval,
+          complete: isProfileComplete(item),
+          courses: item.courses,
+        })),
+      });
+      async function enroll(courseId, studentId, status) {
+        await repository.insertParticipant(courseId, studentId, status);
+        // Enrolling someone who signed up alone is also approving them.
+        await repository.approveStudent(studentId);
+      }
       async function details(id) {
         const { signature, ...course } = await repository.findCourse(id);
         return {
@@ -294,11 +347,11 @@ export async function buildCertificatesApp({
           const sameName = enrolled.find((person) => person.name.toLowerCase() === name.toLowerCase() && (!email || !person.email || person.email === email));
           const owner = email ? await repository.findStudentByEmail(email) : null;
           if (owner) {
-            if (!enrolled.some((person) => person.student_id === owner.id)) await repository.insertParticipant(course.id, owner.id, status);
+            if (!enrolled.some((person) => person.student_id === owner.id)) await enroll(course.id, owner.id, status);
           } else if (sameName) {
             if (email) await repository.updateStudent(sameName.student_id, { name: sameName.name, email });
           } else {
-            await repository.insertParticipant(course.id, await repository.insertStudent({ name, email }), status);
+            await enroll(course.id, await repository.insertStudent({ name, email }), status);
           }
         }
         return details(course.id);
@@ -311,7 +364,7 @@ export async function buildCertificatesApp({
         const status = normalizeStatus(request.body?.status ?? "enrolled");
         const enrolled = await repository.listParticipants(course.id);
         if (enrolled.some((person) => person.student_id === student.id)) throw new CertificateError("JA_MATRICULADO", 409);
-        await repository.insertParticipant(course.id, student.id, status);
+        await enroll(course.id, student.id, status);
         return details(course.id);
       });
 
@@ -353,14 +406,35 @@ export async function buildCertificatesApp({
 
       routes.post("/alunos", async (request, reply) => {
         const student = { name: normalizeName(request.body?.name), email: normalizeEmail(request.body?.email) };
+        const profile = normalizeProfile(request.body, { today: dbNow().slice(0, 10) });
         await checkEmailFree(student.email);
-        await repository.insertStudent(student);
-        return reply.code(201).send(await studentList());
+        const id = await repository.insertStudent(student);
+        await repository.updateProfile(id, profile);
+        return reply.code(201).send({ ok: true, id });
+      });
+
+      routes.get("/alunos/:id", async (request) => {
+        const student = await studentOf(request.params.id);
+        return { ok: true, student: { ...profileOf(student), id: student.id, has_password: student.has_password, approval: student.approval } };
+      });
+
+      routes.post("/alunos/:id/aprovar", async (request) => {
+        const student = await studentOf(request.params.id);
+        await repository.approveStudent(student.id);
+        if (mailer && student.email && student.approval === "waiting") {
+          await mailer.sendMail(buildApprovalEmail({ name: student.name, email: student.email, url: `${publicUrl}/entrar`, ...mail })).catch((error) => {
+            logError(request, error, "Falha ao avisar da aprovação");
+            throw new CertificateError("APROVADO_SEM_AVISO", 502);
+          });
+        }
+        return studentList();
       });
 
       routes.put("/alunos/:id", async (request) => {
         const student = await studentOf(request.params.id);
+        const profile = normalizeProfile(request.body, { today: dbNow().slice(0, 10) });
         await saveStudent(student, { name: normalizeName(request.body?.name), email: normalizeEmail(request.body?.email) });
+        await repository.updateProfile(student.id, profile);
         return studentList();
       });
 

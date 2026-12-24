@@ -17,6 +17,7 @@ const ERRORS = {
   ERRO_ENVIO: "O servidor de e-mail não aceitou o envio. Confira as variáveis SMTP no Dokploy.",
   SEM_EMAIL: "Este aluno está sem e-mail. Inclua no cadastro dele.",
   EMAIL_EM_USO: "Este e-mail já é de outro aluno.",
+  APROVADO_SEM_AVISO: "O cadastro foi aprovado, mas o e-mail de aviso não saiu.",
   JA_MATRICULADO: "Este aluno já está neste curso.",
   ALUNO_COM_CURSO: "Este aluno está em um curso. Remova a matrícula antes.",
   DATA_CHAMADA_INVALIDA: "A chamada aceita só hoje ou dias que já passaram.",
