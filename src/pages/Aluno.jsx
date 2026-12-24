@@ -3,7 +3,49 @@ import { Navigate } from "react-router-dom";
 import { Badge, Button, EmptyState, Notice, PageTemplate, Panel } from "@borgonove/ui";
 import ProfileForm from "../ProfileForm";
 import { studentApi } from "../studentApi";
-import { formatDate, linkedinUrl, useText, useTitle } from "../text";
+import { formatDate, formatSize, linkedinUrl, useText, useTitle } from "../text";
+
+/** Materials and attendance: only who is enrolled or finished gets here. */
+function Classroom({ item }) {
+  const { t, language } = useText();
+  const present = item.classes.filter((day) => day.present).length;
+  return (
+    <div className="grid items-start gap-8 md:grid-cols-2">
+      <section>
+        <h3 className="mb-2 font-semibold">{t.materials}</h3>
+        {item.materials.length === 0 && <p className="ui-muted">{t.noMaterials}</p>}
+        <ul className="grid gap-1">
+          {item.materials.map((material) => (
+            <li key={material.id}>
+              <a className="block break-words py-2" href={material.url ?? `/api/aluno/materiais/${material.id}`} target="_blank" rel="noreferrer">
+                <span className="underline">{material.title}</span>{" "}
+                <span className="ui-muted">({material.url ? t.link : `${material.fileName.split(".").pop().toUpperCase()}, ${formatSize(material.fileSize, language)}`})</span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      </section>
+      <section>
+        <h3 className="mb-2 font-semibold">{t.attendance}</h3>
+        {item.classes.length === 0 ? (
+          <p className="ui-muted">{t.noAttendance}</p>
+        ) : (
+          <>
+            <p>{t.attendanceSummary(present, item.classes.length)}</p>
+            <ul className="mt-2">
+              {item.classes.map((day) => (
+                <li key={day.date} className="flex justify-between gap-4 border-t border-slate-700 py-2">
+                  <span>{formatDate(day.date, language)}</span>
+                  <span className={day.present ? "" : "ui-muted"}>{day.present ? t.present : t.absent}</span>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+      </section>
+    </div>
+  );
+}
 
 function CourseCard({ item }) {
   const { t, language } = useText();
@@ -16,8 +58,10 @@ function CourseCard({ item }) {
           {formatDate(item.date, language)}, {item.place}. {item.hours} {item.hours === 1 ? t.hour : t.hoursUnit}.
         </p>
         {item.status === "pending" && <p className="mt-2">{t.pendingText}</p>}
-        {item.status === "finished" && !item.code && <p className="mt-2">{item.revoked ? t.revokedTitle : t.waitingCertificate}</p>}
       </header>
+      {(item.status === "enrolled" || item.status === "finished") && <Classroom item={item} />}
+      {item.status === "finished" && <h3 className="font-semibold">{t.certificate}</h3>}
+      {item.status === "finished" && !item.code && <p className="ui-muted">{item.revoked ? t.revokedTitle : t.waitingCertificate}</p>}
       {item.code && (
         <div className="ui-actions">
           <a className="ui-button ui-button--primary" href={`/api/certificados/${item.code}/pdf`}>{t.download}</a>
