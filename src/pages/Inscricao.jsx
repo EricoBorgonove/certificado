@@ -25,7 +25,7 @@ function Details({ course }) {
   const { t, language } = useText();
   const rows = [
     [course.days.length > 1 ? t.days : t.date, <ul key="days" className="grid gap-1">{course.days.map((day) => <li key={day.date} className="first-letter:uppercase">{[formatFullDate(day.date, language), formatHours(day, language)].filter(Boolean).join(", ")}</li>)}</ul>],
-    [t.schedule, course.schedule],
+    [course.days.every((day) => day.start) ? t.scheduleNote : t.schedule, course.schedule],
     [t.place, course.address],
     [t.price, course.price],
     [t.instructor, course.instructor],
