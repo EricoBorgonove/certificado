@@ -24,6 +24,18 @@ export function createCode(prefix, eventDate) {
   return `${prefix}-${eventDate.slice(0, 4)}-${random}`;
 }
 
+/** K7M4-9QTX: sent by e-mail to create a password. Long enough to last days. */
+export function createAccessCode() {
+  let code = "";
+  for (let i = 0; i < 8; i += 1) code += CODE_ALPHABET[randomInt(CODE_ALPHABET.length)];
+  return `${code.slice(0, 4)}-${code.slice(4)}`;
+}
+
+/** Without hyphen, spaces or case, as it may be typed. */
+export function normalizeAccessCode(value) {
+  return String(value ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 20);
+}
+
 /** The code as stored, or null when it cannot be one. */
 export function normalizeCode(value) {
   const code = String(value ?? "")

@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { PROFILE_FIELDS } from "../shared/profile.js";
 
 const SCHEMA = new URL("./schema.sql", import.meta.url);
 
@@ -14,6 +15,36 @@ export function schemaStatements() {
     .filter(Boolean);
 }
 
+// Columns of cert_students besides id, name, e-mail and password.
+const STUDENT_COLUMNS = {
+  // waiting: signed up alone and needs the admin's approval.
+  approval: "ENUM('approved', 'waiting') NOT NULL DEFAULT 'approved'",
+  // When the student agreed to the use of the data.
+  accepted_at: "DATETIME NULL",
+  cpf: "CHAR(11) NULL",
+  birth_date: "DATE NULL",
+  phone: "VARCHAR(11) NULL",
+  phone2: "VARCHAR(11) NULL",
+  zip: "CHAR(8) NULL",
+  street: "VARCHAR(160) NULL",
+  number: "VARCHAR(20) NULL",
+  complement: "VARCHAR(80) NULL",
+  district: "VARCHAR(80) NULL",
+  city: "VARCHAR(80) NULL",
+  state: "CHAR(2) NULL",
+  institution: "VARCHAR(120) NULL",
+  study: "VARCHAR(120) NULL",
+  food_restriction: "VARCHAR(200) NULL",
+};
+
+async function addStudentColumns(pool) {
+  const [columns] = await pool.query("SHOW COLUMNS FROM cert_students");
+  const existing = new Set(columns.map((column) => column.Field));
+  const missing = Object.entries(STUDENT_COLUMNS).filter(([name]) => !existing.has(name));
+  if (missing.length === 0) return;
+  await pool.query(`ALTER TABLE cert_students ${missing.map(([name, type]) => `ADD COLUMN ${name} ${type}`).join(", ")}`);
+}
+
 /**
  * Creates the tables that are missing and moves the first version of
  * cert_participants, where each row had its own name, e-mail and "attended",
@@ -21,6 +52,7 @@ export function schemaStatements() {
  */
 export async function migrateCertificates(pool) {
   for (const statement of schemaStatements()) await pool.query(statement);
+  await addStudentColumns(pool);
 
   const [columns] = await pool.query("SHOW COLUMNS FROM cert_participants");
   const names = new Set(columns.map((column) => column.Field));
@@ -89,7 +121,11 @@ export const COURSE_FIELDS = [
 ];
 
 const COURSE_COLUMNS = `c.id, ${COURSE_FIELDS.map((field) => `c.${field}`).join(", ")}`;
-const PARTICIPANTS = `SELECT p.id, p.course_id, p.student_id, s.name, s.email, p.status, p.code, p.issued_at, p.revoked_at, p.emailed_at
+const PROFILE_KEYS = PROFILE_FIELDS.map((field) => field.key);
+const STUDENT = `SELECT id, name, email, password_hash IS NOT NULL AS has_password, approval, accepted_at, ${PROFILE_KEYS.join(", ")}
+  FROM cert_students`;
+const PARTICIPANTS = `SELECT p.id, p.course_id, p.student_id, s.name, s.email, s.password_hash IS NOT NULL AS has_password,
+  p.status, p.code, p.issued_at, p.revoked_at, p.emailed_at
   FROM cert_participants p JOIN cert_students s ON s.id = p.student_id`;
 
 /**
@@ -212,9 +248,7 @@ export function createCertificateRepository(pool) {
     // --- Students
     /** Every student with the courses they are in. */
     async listStudents() {
-      const students = await rows(
-        "SELECT id, name, email, password_hash IS NOT NULL AS has_password FROM cert_students ORDER BY name, id",
-      );
+      const students = await rows(`${STUDENT} ORDER BY name, id`);
       const enrollments = await rows(
         `SELECT p.student_id, p.status, c.id, c.name FROM cert_participants p JOIN cert_courses c ON c.id = p.course_id
         ORDER BY c.event_date DESC, c.id DESC`,
@@ -225,7 +259,7 @@ export function createCertificateRepository(pool) {
     },
 
     async findStudent(id) {
-      const [student] = await rows("SELECT id, name, email FROM cert_students WHERE id = ?", [id]);
+      const [student] = await rows(`${STUDENT} WHERE id = ?`, [id]);
       return student ?? null;
     },
 
@@ -235,13 +269,28 @@ export function createCertificateRepository(pool) {
       return student ?? null;
     },
 
-    async insertStudent({ name, email }) {
-      const result = await rows("INSERT INTO cert_students (name, email) VALUES (?, ?)", [name, email]);
+    async insertStudent({ name, email, approval = "approved" }) {
+      const result = await rows("INSERT INTO cert_students (name, email, approval) VALUES (?, ?, ?)", [name, email, approval]);
       return Number(result.insertId);
     },
 
     async updateStudent(id, { name, email }) {
       await rows("UPDATE cert_students SET name = ?, email = ? WHERE id = ?", [name, email, id]);
+    },
+
+    async updateProfile(id, profile) {
+      await rows(`UPDATE cert_students SET ${PROFILE_KEYS.map((key) => `${key} = ?`).join(", ")} WHERE id = ?`, [
+        ...PROFILE_KEYS.map((key) => profile[key]),
+        id,
+      ]);
+    },
+
+    async setAccepted(id, acceptedAt) {
+      await rows("UPDATE cert_students SET accepted_at = ? WHERE id = ?", [acceptedAt, id]);
+    },
+
+    async approveStudent(id) {
+      await rows("UPDATE cert_students SET approval = 'approved' WHERE id = ?", [id]);
     },
 
     /** Removes a student who is in no course. */
@@ -300,19 +349,23 @@ export function createCertificateRepository(pool) {
     },
 
     async findStudentSession(idHash, nowMs) {
-      const [student] = await rows(
-        `SELECT s.id, s.name, s.email FROM cert_student_sessions x JOIN cert_students s ON s.id = x.student_id
-        WHERE x.id_hash = ? AND x.expires_at_ms > ?`,
+      const [session] = await rows(
+        "SELECT student_id FROM cert_student_sessions WHERE id_hash = ? AND expires_at_ms > ?",
         [idHash, nowMs],
       );
-      return student ?? null;
+      return session ? this.findStudent(session.student_id) : null;
     },
 
     async deleteStudentSession(idHash) {
       await rows("DELETE FROM cert_student_sessions WHERE id_hash = ?", [idHash]);
     },
 
+    /** Also removes who signed up alone and, after 7 days, never confirmed the e-mail. */
     async deleteExpiredStudentAccess(nowMs) {
+      await rows(
+        `DELETE FROM cert_students WHERE approval = 'waiting' AND password_hash IS NULL AND created_at < NOW() - INTERVAL 7 DAY
+          AND NOT EXISTS (SELECT 1 FROM cert_participants p WHERE p.student_id = cert_students.id)`,
+      );
       await rows("DELETE FROM cert_password_tokens WHERE expires_at_ms <= ?", [nowMs]);
       await rows("DELETE FROM cert_student_sessions WHERE expires_at_ms <= ?", [nowMs]);
     },

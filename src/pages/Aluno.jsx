@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Navigate } from "react-router-dom";
 import { Badge, Button, EmptyState, Notice, PageTemplate, Panel } from "@borgonove/ui";
+import ProfileForm from "../ProfileForm";
 import { studentApi } from "../studentApi";
 import { formatDate, linkedinUrl, useText, useTitle } from "../text";
 
@@ -31,6 +32,8 @@ function CourseCard({ item }) {
 export default function Aluno() {
   const { t } = useText();
   const [area, setArea] = useState(null);
+  const [editing, setEditing] = useState(false);
+  const [saved, setSaved] = useState(false);
   const [signOutFailed, setSignOutFailed] = useState(false);
   useTitle(t.studentTitle);
 
@@ -43,6 +46,17 @@ export default function Aluno() {
       active = false;
     };
   }, []);
+
+  async function saveProfile(values) {
+    const result = await studentApi("/cadastro", values, "PUT");
+    if (result.ok) {
+      setArea(await studentApi());
+      setEditing(false);
+      setSaved(true);
+      window.scrollTo(0, 0);
+    }
+    return result;
+  }
 
   async function signOut() {
     const { ok } = await studentApi("/sair", {});
@@ -63,12 +77,26 @@ export default function Aluno() {
   return (
     <PageTemplate
       eyebrow={t.studentTitle}
-      title={t.hello(area.name.split(" ")[0])}
+      title={t.hello(area.student.name.split(" ")[0])}
       description={t.areaDescription}
-      actions={<Button variant="secondary" onClick={signOut}>{t.signOut}</Button>}
+      actions={
+        <>
+          {area.complete && !editing && <Button variant="secondary" onClick={() => { setSaved(false); setEditing(true); }}>{t.myData}</Button>}
+          <Button variant="secondary" onClick={signOut}>{t.signOut}</Button>
+        </>
+      }
     >
       {signOutFailed && <Notice tone="error">{t.errorText}</Notice>}
-      {area.courses.length === 0 && <EmptyState title={t.noCourses} description={t.noCoursesText} />}
+      {saved && <Notice>{t.profileSaved}</Notice>}
+      {area.complete && !area.approved && <Notice>{t.waitingApproval}</Notice>}
+      {(!area.complete || editing) && (
+        <Panel title={area.complete ? t.myData : t.completeTitle}>
+          {!area.complete && <p className="ui-muted">{t.completeText}</p>}
+          <ProfileForm student={area.student} nameLocked={area.nameLocked} submitLabel={t.saveProfile} onSave={saveProfile} />
+          {editing && <Button variant="secondary" className="w-fit" onClick={() => setEditing(false)}>{t.cancel}</Button>}
+        </Panel>
+      )}
+      {area.approved && area.courses.length === 0 && <EmptyState title={t.noCourses} description={t.noCoursesText} />}
       {area.courses.map((item) => <CourseCard key={item.id} item={item} />)}
     </PageTemplate>
   );

@@ -1,0 +1,68 @@
+import { useEffect, useState } from "react";
+import { useNavigate, useParams } from "react-router-dom";
+import { Notice, PageTemplate, Panel } from "@borgonove/ui";
+import ProfileForm from "../ProfileForm";
+import { useTitle } from "../text";
+import { useCertificatesApi } from "./useCertificatesApi";
+
+/** One student's record: /admin/alunos/novo or /admin/alunos/:id. */
+export default function AdminAluno() {
+  const { id } = useParams();
+  const isNew = id === "novo";
+  const api = useCertificatesApi();
+  const navigate = useNavigate();
+  const [student, setStudent] = useState(null);
+  const [error, setError] = useState("");
+  const [invite, setInvite] = useState(true);
+  const title = isNew ? "Novo aluno" : (student?.name ?? "Aluno");
+  useTitle(title);
+
+  useEffect(() => {
+    if (isNew) return undefined;
+    let active = true;
+    api(`alunos/${id}`).then((result) => {
+      if (!active) return;
+      if (result.ok) setStudent(result.data.student);
+      else setError(result.message);
+    });
+    return () => {
+      active = false;
+    };
+  }, [api, id, isNew]);
+
+  async function save(values) {
+    const result = await api(isNew ? "alunos" : `alunos/${id}`, { method: isNew ? "POST" : "PUT", body: values });
+    if (!result.ok) return { ok: false, error: result.data.error, field: result.data.field };
+    let notice = { text: `Cadastro de ${values.name.trim()} salvo.` };
+    if (isNew && invite && values.email.trim()) {
+      const sent = await api(`alunos/${result.data.id}/convite`, { method: "POST" });
+      notice = sent.ok ? { text: `${notice.text} Convite enviado.` } : { tone: "error", text: `${notice.text} O convite não saiu: ${sent.message}` };
+    }
+    navigate("/admin/alunos", { state: { notice } });
+    return { ok: true };
+  }
+
+  return (
+    <PageTemplate breadcrumbs={[{ label: "Cursos", to: "/admin" }, { label: "Alunos", to: "/admin/alunos" }, { label: title }]} title={title} description="Só o nome é obrigatório aqui. O aluno completa o que faltar no primeiro acesso.">
+      {error && <Notice tone="error">{error}</Notice>}
+      {!isNew && !student && !error && <p role="status">Carregando o cadastro…</p>}
+      {(isNew || student) && (
+        <Panel>
+          {isNew && (
+            <label className="flex cursor-pointer items-center gap-3">
+              <input type="checkbox" className="h-5 w-5" checked={invite} onChange={(event) => setInvite(event.target.checked)} />
+              Enviar o convite por e-mail ao salvar
+            </label>
+          )}
+          <ProfileForm
+            student={student ?? undefined}
+            forAdmin
+            emailHint={student?.has_password ? "Se mudar o e-mail, o aluno precisa criar a senha de novo." : "É o login do aluno. Sem e-mail, ele não acessa a área."}
+            submitLabel="Salvar cadastro"
+            onSave={save}
+          />
+        </Panel>
+      )}
+    </PageTemplate>
+  );
+}
