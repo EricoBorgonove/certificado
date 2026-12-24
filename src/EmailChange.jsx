@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Button, Field, Notice, Panel } from "@borgonove/ui";
+import { Button, Field, Notice, Panel, Toast } from "@borgonove/ui";
 import { studentApi } from "./studentApi";
 import { useText } from "./text";
 
@@ -36,7 +36,7 @@ export default function EmailChange({ onChanged }) {
 
   return (
     <Panel as="form" title={t.changeEmail} onSubmit={sentTo ? confirm : ask} noValidate>
-      {error && <Notice tone="error">{error}</Notice>}
+      <Toast notice={error && { tone: "error", text: error }} onClose={() => setError("")} />
       {sentTo ? (
         <>
           <Notice>{t.codeSent(sentTo)}</Notice>

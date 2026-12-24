@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Navigate } from "react-router-dom";
-import { Badge, Button, EmptyState, Notice, PageTemplate, Panel } from "@borgonove/ui";
+import { Badge, Button, EmptyState, Notice, PageTemplate, Panel, Toast } from "@borgonove/ui";
 import EmailChange from "../EmailChange";
 import { formatHours } from "../../shared/schedule";
 import ProfileForm from "../ProfileForm";
@@ -94,8 +94,7 @@ export default function Aluno() {
   const { t } = useText();
   const [area, setArea] = useState(null);
   const [editing, setEditing] = useState(false);
-  const [notice, setNotice] = useState("");
-  const [signOutFailed, setSignOutFailed] = useState(false);
+  const [notice, setNotice] = useState(null);
   useTitle(t.studentTitle);
 
   useEffect(() => {
@@ -117,14 +116,14 @@ export default function Aluno() {
   async function finishEditing(text) {
     setArea(await studentApi());
     setEditing(false);
-    setNotice(text);
+    setNotice({ text });
     window.scrollTo(0, 0);
   }
 
   async function signOut() {
     const { ok } = await studentApi("/sair", {});
     if (ok) setArea({ ok: true, authenticated: false });
-    else setSignOutFailed(true);
+    else setNotice({ tone: "error", text: t.errorText });
   }
 
   if (!area) return <PageTemplate><p role="status">{t.loadingArea}</p></PageTemplate>;
@@ -144,13 +143,12 @@ export default function Aluno() {
       description={t.areaDescription}
       actions={
         <>
-          {area.complete && !editing && <Button variant="secondary" onClick={() => { setNotice(""); setEditing(true); }}>{t.myData}</Button>}
+          {area.complete && !editing && <Button variant="secondary" onClick={() => { setNotice(null); setEditing(true); }}>{t.myData}</Button>}
           <Button variant="secondary" onClick={signOut}>{t.signOut}</Button>
         </>
       }
     >
-      {signOutFailed && <Notice tone="error">{t.errorText}</Notice>}
-      {notice && <Notice>{notice}</Notice>}
+      <Toast notice={notice} onClose={() => setNotice(null)} />
       {/* Who signed up for a course reads about the payment there. */}
       {area.complete && !area.approved && area.courses.length === 0 && <Notice>{t.waitingApproval}</Notice>}
       {(!area.complete || editing) && (

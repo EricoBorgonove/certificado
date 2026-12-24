@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { Button, Field, Notice, PageTemplate, Panel } from "@borgonove/ui";
+import { Button, Field, PageTemplate, Panel, Toast } from "@borgonove/ui";
 import { useAdminAuth } from "../admin/useAdminAuth";
 import { studentApi } from "../studentApi";
 import { useText, useTitle } from "../text";
@@ -62,7 +62,7 @@ export default function Entrar() {
   return (
     <PageTemplate eyebrow={t.eyebrow} title={t.studentTitle} description={asking ? t.askDescription : t.loginDescription}>
       <Panel as="form" className="max-w-xl" onSubmit={asking ? askCode : enter} noValidate>
-        {error && <Notice tone="error">{error}</Notice>}
+        <Toast notice={error && { tone: "error", text: error }} onClose={() => setError("")} />
         <Field
           label={asking ? t.email : t.login}
           value={login}
