@@ -11,3 +11,8 @@ export function formatHours({ start, end }, language = "pt") {
   const [from, to] = [formatTime(start, language), formatTime(end, language)];
   return language === "en" ? `${from} to ${to}` : `das ${from} às ${to}`;
 }
+
+/** False for a course older than the times, until it is saved again. */
+export function hasTimes(days) {
+  return days.every((day) => day.start && day.end);
+}

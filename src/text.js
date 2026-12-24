@@ -54,7 +54,7 @@ const TEXT = {
     signupDescription: "Primeiro confirmamos o seu e-mail. Depois você completa os dados, e a Borgonove Tech aprova o cadastro.",
     enrollTitle: "Fazer inscrição",
     enrollOpen: "Inscrições abertas",
-    enrollDescription: "Vagas limitadas. Faça a sua inscrição e receba a confirmação da matrícula depois do pagamento.",
+    enrollDescription: "Vagas limitadas. Faça a sua pré-matrícula aqui. A matrícula é confirmada depois do pagamento, por Pix ou cartão.",
     enrollSteps: "Enviamos um código para confirmar o seu e-mail. Depois você cria a senha e completa os dados.",
     enroll: "Quero me inscrever",
     enrollAs: (name, email) => `Você entrou como ${name} (${email}).`,
@@ -138,7 +138,7 @@ const TEXT = {
     absent: "Ausente",
     open: "Ver certificado",
     status: { pending: "Pré-matriculado", enrolled: "Matriculado", canceled: "Matrícula cancelada", finished: "Finalizado" },
-    pendingText: "Sua matrícula será confirmada depois do pagamento.",
+    pendingText: "Sua matrícula será confirmada depois do pagamento, por Pix ou cartão. Para combinar, fale com a gente no",
     waitingCertificate: "Seu certificado ainda não foi emitido.",
     loadingArea: "Carregando…",
     loginErrors: {
@@ -206,7 +206,7 @@ const TEXT = {
     signupDescription: "First we confirm your e-mail. Then you fill in your details, and Borgonove Tech approves them.",
     enrollTitle: "Sign up for the course",
     enrollOpen: "Registration open",
-    enrollDescription: "Limited places. Sign up now; your enrollment is confirmed after payment.",
+    enrollDescription: "Limited places. Sign up here; your enrollment is confirmed after payment, by Pix or card.",
     enrollSteps: "We send a code to confirm your e-mail. Then you create a password and fill in your details.",
     enroll: "Sign me up",
     enrollAs: (name, email) => `You are signed in as ${name} (${email}).`,
@@ -290,7 +290,7 @@ const TEXT = {
     absent: "Absent",
     open: "View certificate",
     status: { pending: "Pre-enrolled", enrolled: "Enrolled", canceled: "Enrollment canceled", finished: "Finished" },
-    pendingText: "Your enrollment is confirmed after payment.",
+    pendingText: "Your enrollment is confirmed after payment, by Pix or card. To arrange it, talk to us on",
     waitingCertificate: "Your certificate has not been issued yet.",
     loadingArea: "Loading…",
     loginErrors: {
@@ -343,9 +343,11 @@ export function formatFullDate(isoDate, language = "pt") {
   return new Intl.DateTimeFormat(language === "en" ? "en-US" : "pt-BR", { dateStyle: "full", timeZone: "UTC" }).format(new Date(`${isoDate}T00:00:00Z`));
 }
 
-export function whatsappUrl(course) {
+export function whatsappUrl(course, { toPay = false } = {}) {
+  const base = "https://wa.me/5592982553114?text=";
+  if (toPay) return `${base}${encodeURIComponent(`Olá! Fiz a pré-matrícula no curso ${course} e quero combinar o pagamento.`)}`;
   const message = course ? `Olá! Tenho uma dúvida sobre o curso ${course}.` : "Olá! Tenho uma dúvida sobre as inscrições.";
-  return `https://wa.me/5592982553114?text=${encodeURIComponent(message)}`;
+  return `${base}${encodeURIComponent(message)}`;
 }
 
 /** 1536000 -> "1,5 MB" */

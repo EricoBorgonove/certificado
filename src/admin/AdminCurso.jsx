@@ -165,7 +165,7 @@ export default function AdminCurso() {
     >
       <div className="sticky top-28 z-10 empty:hidden">{notice && <div className="rounded-[10px] bg-slate-950"><Notice tone={notice.tone}>{notice.text}</Notice></div>}</div>
 
-      <SignupSettings key={`signup-${course.id}`} course={course} publicUrl={publicUrl} busy={busy} run={run} setNotice={setNotice} />
+      <SignupSettings key={`signup-${course.id}`} course={course} days={days} publicUrl={publicUrl} busy={busy} run={run} setNotice={setNotice} />
 
       <Panel title="Alunos do curso">
         <div className="ui-field max-w-xs">

@@ -66,7 +66,7 @@ function CourseCard({ item }) {
         <p className="ui-muted">
           {formatPeriod(item.date, item.endDate, language)}, {item.place}. {item.hours} {item.hours === 1 ? t.hour : t.hoursUnit}.
         </p>
-        {item.status === "pending" && <p className="mt-2">{t.pendingText} {t.doubts} <a className="underline" href={whatsappUrl(item.course)} target="_blank" rel="noreferrer">WhatsApp (92) 98255-3114</a>.</p>}
+        {item.status === "pending" && <p className="mt-2">{t.pendingText} <a className="underline" href={whatsappUrl(item.course, { toPay: true })} target="_blank" rel="noreferrer">WhatsApp (92) 98255-3114</a>.</p>}
       </header>
       {item.status === "pending" && (
         <section>

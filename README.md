@@ -41,6 +41,8 @@ painel; com o e-mail e a senha do aluno, a área dele. As permissões são separ
    - **Página de inscrição** (`/inscricao/1`, com o número do curso): preencha horário, endereço e preço no painel do
      curso e marque **Inscrições abertas**. Quem se inscreve confirma o e-mail e entra como pré-matriculado.
      Mudar para Matriculado também aprova o cadastro. Ela fecha sozinha depois da data do curso.
+   - **Página inicial do site**: o curso com horário, endereço e preço preenchidos aparece lá até a data dele, mesmo com
+     as inscrições fechadas. **Ocultar da página inicial**, no mesmo bloco, tira o curso de lá. O site lê `GET /api/cursos`.
 3. **Situação** da matrícula: Pré-matriculado (ainda não pagou), Matriculado, Finalizado ou Cancelado.
 4. **Dias e chamada**: cada curso tem um ou mais dias, com data e horário. A chamada é uma por dia, com os matriculados e
    finalizados, e a frequência sai dela. Um dia com chamada só sai do curso depois que ela é apagada.

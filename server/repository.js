@@ -46,6 +46,11 @@ const COURSE_SIGNUP_COLUMNS = {
   signup_note: "VARCHAR(300) NOT NULL DEFAULT ''",
 };
 
+const COURSE_HOME_COLUMNS = {
+  // Kept out of the site's home page by the admin.
+  hidden: "TINYINT(1) NOT NULL DEFAULT 0",
+};
+
 const TOKEN_COLUMNS = {
   // The course chosen on the sign-up page: whoever uses the code enters it.
   course_id: "INT UNSIGNED NULL",
@@ -69,7 +74,7 @@ async function addColumns(pool, table, wanted) {
 export async function migrateCertificates(pool) {
   for (const statement of schemaStatements()) await pool.query(statement);
   await addColumns(pool, "cert_students", STUDENT_COLUMNS);
-  await addColumns(pool, "cert_courses", COURSE_SIGNUP_COLUMNS);
+  await addColumns(pool, "cert_courses", { ...COURSE_SIGNUP_COLUMNS, ...COURSE_HOME_COLUMNS });
   await addColumns(pool, "cert_password_tokens", TOKEN_COLUMNS);
 
   await migrateParticipants(pool);
@@ -158,7 +163,7 @@ export const COURSE_FIELDS = [
 
 const SIGNUP_FIELDS = Object.keys(COURSE_SIGNUP_COLUMNS);
 const END_DATE = "COALESCE((SELECT MAX(d.class_date) FROM cert_course_days d WHERE d.course_id = c.id), c.event_date) AS end_date";
-const COURSE_COLUMNS = `c.id, ${END_DATE}, ${[...COURSE_FIELDS, ...SIGNUP_FIELDS].map((field) => `c.${field}`).join(", ")}`;
+const COURSE_COLUMNS = `c.id, ${END_DATE}, ${[...COURSE_FIELDS, ...SIGNUP_FIELDS, "hidden"].map((field) => `c.${field}`).join(", ")}`;
 // Size of each stored part of a file.
 const CHUNK_BYTES = 512 * 1024;
 const MATERIAL = "SELECT id, course_id, title, url, file_name, file_size, created_at FROM cert_materials";
@@ -227,6 +232,10 @@ export function createCertificateRepository(pool) {
         ...SIGNUP_FIELDS.map((field) => signup[field]),
         id,
       ]);
+    },
+
+    async setHidden(id, hidden) {
+      await rows("UPDATE cert_courses SET hidden = ? WHERE id = ?", [hidden ? 1 : 0, id]);
     },
 
     /** Every class day, in order: [{ date, start, end }]. */
