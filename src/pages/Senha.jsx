@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { Button, Field, Notice, PageTemplate, Panel } from "@borgonove/ui";
+import { Button, Field, Notice, PageTemplate, Panel, Toast } from "@borgonove/ui";
 import { studentApi } from "../studentApi";
 import { useText, useTitle } from "../text";
 
@@ -32,7 +32,7 @@ export default function Senha() {
   return (
     <PageTemplate eyebrow={t.studentTitle} title={t.newPasswordTitle} description={t.newPasswordDescription}>
       <Panel as="form" className="max-w-xl" onSubmit={save} noValidate>
-        {error && <Notice tone="error">{error}</Notice>}
+        <Toast notice={error && { tone: "error", text: error }} onClose={() => setError("")} />
         {state?.sentTo && <Notice>{t.codeSent(state.sentTo)}</Notice>}
         <Field label={t.accessCode} hint={t.accessCodeHint} value={code} onChange={(event) => setCode(event.target.value)} autoComplete="one-time-code" autoCapitalize="characters" spellCheck={false} maxLength={20} />
         <Field label={t.newPassword} hint={t.passwordHint} type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="new-password" />

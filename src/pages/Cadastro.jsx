@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Button, Field, Notice, PageTemplate, Panel } from "@borgonove/ui";
+import { Button, Field, PageTemplate, Panel, Toast } from "@borgonove/ui";
 import { studentApi } from "../studentApi";
 import { useText, useTitle } from "../text";
 
@@ -26,7 +26,7 @@ export default function Cadastro() {
   return (
     <PageTemplate eyebrow={t.studentTitle} title={t.signupTitle} description={t.signupDescription}>
       <Panel as="form" className="max-w-xl" onSubmit={submit} noValidate>
-        {error && <Notice tone="error">{error}</Notice>}
+        <Toast notice={error && { tone: "error", text: error }} onClose={() => setError("")} />
         <Field label={t.fullName} hint={t.fullNameHint} value={name} onChange={(event) => setName(event.target.value)} autoComplete="name" maxLength={120} />
         <Field label={t.email} type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" maxLength={254} />
         <div className="ui-actions">

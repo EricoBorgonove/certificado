@@ -1,5 +1,5 @@
 import { useId, useState } from "react";
-import { Button, Dialog, Field, Notice, Panel } from "@borgonove/ui";
+import { Button, Dialog, Field, Panel, Toast } from "@borgonove/ui";
 import { extensionOf, MATERIAL_MAX_BYTES, MATERIAL_MAX_MB, MATERIAL_TYPES } from "../../shared/materials";
 import { formatSize } from "../text";
 
@@ -59,7 +59,7 @@ export default function Materials({ course, materials, busy, run }) {
             <input id={fileId} type="file" accept={ACCEPT} className="sr-only" disabled={busy} onChange={addFile} />
           </label>
           <p className="ui-muted">PDF, PowerPoint, Word, Excel, imagem, texto ou ZIP, até {MATERIAL_MAX_MB} MB.</p>
-          {error && <Notice tone="error">{error}</Notice>}
+          <Toast notice={error && { tone: "error", text: error }} onClose={() => setError("")} />
         </div>
         <form className="grid gap-4" onSubmit={addLink}>
           <h3 className="font-semibold">Incluir link</h3>

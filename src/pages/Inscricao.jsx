@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { Button, Field, Notice, PageTemplate, Panel } from "@borgonove/ui";
+import { Button, Field, Notice, PageTemplate, Panel, Toast } from "@borgonove/ui";
 import { formatHours, hasTimes } from "../../shared/schedule";
 import { studentApi } from "../studentApi";
 import { formatFullDate, useText, useTitle, whatsappUrl } from "../text";
@@ -102,7 +102,7 @@ export default function Inscricao() {
       <div className="grid items-start gap-8 lg:grid-cols-2">
         <Details course={course} />
         <Panel as="form" title={t.enrollTitle} onSubmit={submit} noValidate>
-          {error && <Notice tone="error">{error}</Notice>}
+          <Toast notice={error && { tone: "error", text: error }} onClose={() => setError("")} />
           {page.enrolled && <Notice>{t.alreadyEnrolled}</Notice>}
           {!page.student && (
             <>

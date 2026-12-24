@@ -1,5 +1,5 @@
 import { useId, useState } from "react";
-import { AppLink, Button, Field, Notice } from "@borgonove/ui";
+import { AppLink, Button, Field, Toast } from "@borgonove/ui";
 import { formatValue, PROFILE_FIELDS } from "../shared/profile";
 import { useText } from "./text";
 
@@ -43,7 +43,7 @@ export default function ProfileForm({ student = {}, forAdmin = false, nameLocked
 
   return (
     <form className="grid gap-5" onSubmit={submit} noValidate>
-      {general && <Notice tone="error">{general}</Notice>}
+      <Toast notice={general && { tone: "error", text: general }} onClose={() => setFailure(null)} />
       <Field name="name" label={t.fullName} hint={nameLocked ? t.nameLocked : t.fullNameHint} error={errorOf("name")} value={values.name} onChange={change("name")} disabled={nameLocked} autoComplete="name" maxLength={120} />
       <Field name="email" label={t.email} type="email" hint={forAdmin ? emailHint : (emailHint ?? t.emailLocked)} error={errorOf("email")} value={values.email} onChange={change("email")} disabled={!forAdmin} autoComplete="email" maxLength={254} />
       <div className="grid items-start gap-5 sm:grid-cols-2">
