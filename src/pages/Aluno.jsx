@@ -2,14 +2,28 @@ import { useEffect, useState } from "react";
 import { Navigate } from "react-router-dom";
 import { Badge, Button, EmptyState, Notice, PageTemplate, Panel } from "@borgonove/ui";
 import EmailChange from "../EmailChange";
+import { formatHours } from "../../shared/schedule";
 import ProfileForm from "../ProfileForm";
 import { studentApi } from "../studentApi";
-import { formatDate, formatSize, linkedinUrl, useText, useTitle, whatsappUrl } from "../text";
+import { formatDate, formatPeriod, formatSize, linkedinUrl, useText, useTitle, whatsappUrl } from "../text";
+
+function DayText({ day }) {
+  const { language } = useText();
+  const hours = formatHours(day, language);
+  return (
+    <span>
+      {formatDate(day.date, language)}
+      {hours && <span className="ui-muted block">{hours}</span>}
+    </span>
+  );
+}
 
 /** Materials and attendance: only who is enrolled or finished gets here. */
 function Classroom({ item }) {
   const { t, language } = useText();
-  const present = item.classes.filter((day) => day.present).length;
+  // present is null while the day has no roll call.
+  const classes = item.days.filter((day) => day.present !== null);
+  const present = classes.filter((day) => day.present).length;
   return (
     <div className="grid items-start gap-8 md:grid-cols-2">
       <section>
@@ -28,21 +42,15 @@ function Classroom({ item }) {
       </section>
       <section>
         <h3 className="mb-2 font-semibold">{t.attendance}</h3>
-        {item.classes.length === 0 ? (
-          <p className="ui-muted">{t.noAttendance}</p>
-        ) : (
-          <>
-            <p>{t.attendanceSummary(present, item.classes.length)}</p>
-            <ul className="mt-2">
-              {item.classes.map((day) => (
-                <li key={day.date} className="flex justify-between gap-4 border-t border-slate-700 py-2">
-                  <span>{formatDate(day.date, language)}</span>
-                  <span className={day.present ? "" : "ui-muted"}>{day.present ? t.present : t.absent}</span>
-                </li>
-              ))}
-            </ul>
-          </>
-        )}
+        <p className={classes.length === 0 ? "ui-muted" : ""}>{classes.length === 0 ? t.noAttendance : t.attendanceSummary(present, classes.length)}</p>
+        <ul className="mt-2">
+          {item.days.map((day) => (
+            <li key={day.date} className="flex justify-between gap-4 border-t border-slate-700 py-2">
+              <DayText day={day} />
+              <span className={`whitespace-nowrap ${day.present ? "" : "ui-muted"}`}>{day.present === null ? t.noRollCall : day.present ? t.present : t.absent}</span>
+            </li>
+          ))}
+        </ul>
       </section>
     </div>
   );
@@ -56,10 +64,18 @@ function CourseCard({ item }) {
       <header>
         <h2 className="mb-2 text-xl font-bold">{item.course}</h2>
         <p className="ui-muted">
-          {formatDate(item.date, language)}, {item.place}. {item.hours} {item.hours === 1 ? t.hour : t.hoursUnit}.
+          {formatPeriod(item.date, item.endDate, language)}, {item.place}. {item.hours} {item.hours === 1 ? t.hour : t.hoursUnit}.
         </p>
         {item.status === "pending" && <p className="mt-2">{t.pendingText} {t.doubts} <a className="underline" href={whatsappUrl(item.course)} target="_blank" rel="noreferrer">WhatsApp (92) 98255-3114</a>.</p>}
       </header>
+      {item.status === "pending" && (
+        <section>
+          <h3 className="mb-2 font-semibold">{t.days}</h3>
+          <ul className="grid gap-2">
+            {item.days.map((day) => <li key={day.date}><DayText day={day} /></li>)}
+          </ul>
+        </section>
+      )}
       {(item.status === "enrolled" || item.status === "finished") && <Classroom item={item} />}
       {item.status === "finished" && <h3 className="font-semibold">{t.certificate}</h3>}
       {item.status === "finished" && !item.code && <p className="ui-muted">{item.revoked ? t.revokedTitle : t.waitingCertificate}</p>}
