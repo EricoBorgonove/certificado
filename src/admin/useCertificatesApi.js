@@ -11,11 +11,16 @@ const ERRORS = {
   ASSINATURA_INVALIDA: "Não consegui usar esta imagem. Tente outra foto.",
   LISTA_LONGA: "Cole no máximo 300 nomes por vez.",
   CURSO_NAO_REALIZADO: "Os certificados só podem ser emitidos a partir da data do curso.",
-  JA_EMITIDO: "Este aluno já tem certificado. Cancele o certificado em vez de remover o aluno.",
+  JA_EMITIDO: "Este aluno já tem certificado. Cancele o certificado em vez de mudar a matrícula.",
   EMAIL_INVALIDO: "Um dos e-mails não é válido. Confira e tente de novo.",
   EMAIL_DESLIGADO: "O envio por e-mail está desligado: faltam SMTP_USER e SMTP_PASS no Dokploy.",
   ERRO_ENVIO: "O servidor de e-mail não aceitou o envio. Confira as variáveis SMTP no Dokploy.",
-  SEM_EMAIL: "Este aluno está sem e-mail. Clique em Editar para incluir.",
+  SEM_EMAIL: "Este aluno está sem e-mail. Inclua no cadastro dele.",
+  EMAIL_EM_USO: "Este e-mail já é de outro aluno.",
+  JA_MATRICULADO: "Este aluno já está neste curso.",
+  ALUNO_COM_CURSO: "Este aluno está em um curso. Remova a matrícula antes.",
+  DATA_CHAMADA_INVALIDA: "A chamada aceita só hoje ou dias que já passaram.",
+  SEM_MATRICULADOS: "Não há alunos matriculados para a chamada.",
   CSRF_INVALIDO: "Sua sessão mudou. Recarregue a página e tente de novo.",
 };
 
@@ -38,7 +43,7 @@ export function useCertificatesApi() {
           body: body === undefined ? undefined : JSON.stringify(body),
         });
         const data = await response.json();
-        if (response.status === 401) navigate("/admin/login", { replace: true, state: { from: location } });
+        if (response.status === 401) navigate("/entrar", { replace: true, state: { from: location } });
         const ok = response.ok && data.ok === true;
         return { ok, data, message: ok ? "" : (ERRORS[data.error] ?? "Não foi possível concluir. Tente de novo.") };
       } catch {

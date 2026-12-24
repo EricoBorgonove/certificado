@@ -30,6 +30,10 @@ export async function burnPasswordCheck(password) {
   return false;
 }
 
+export function hashPassword(password) {
+  return bcrypt.hash(password, BCRYPT_COST);
+}
+
 export function randomToken(bytes = 32) {
   return randomBytes(bytes).toString("base64url");
 }

@@ -1,6 +1,6 @@
 # Certificados
 
-Aplicação de certificados.borgonove.com: valida o código, gera o PDF e tem o painel de emissão.
+Aplicação de certificados.borgonove.com: valida o código, gera o PDF e tem a área do aluno e o painel de emissão.
 O menu, o rodapé e o tema vêm do pacote [@borgonove/ui](https://github.com/EricoBorgonove/borgonove-ui),
 o mesmo do site. O login usa os usuários do admin do site.
 
@@ -23,17 +23,25 @@ npm test
 4. **Domains**: `certificados.borgonove.com`, porta `3000`, HTTPS ligado.
 
 As tabelas `cert_*` são criadas quando a aplicação inicia. `admin_users` e `admin_sessions` são
-do site (`npm run db:migrate` e `npm run admin:create`, lá).
+do site (`npm run db:migrate` e `npm run admin:create`, lá). Na primeira vez, a lista de alunos da versão anterior vira cadastro e
+matrícula; quem estava presente ganha a chamada do dia do curso.
 
 ## Uso
 
-Em `/admin`, entre com o usuário e a senha do admin do site. Crie o curso, cole a lista de
-alunos, marque quem esteve presente e clique em **Emitir**. A emissão só abre na data do curso.
+O login é um só, em `/entrar` ("Área do aluno" no menu). Com o usuário e a senha do admin do site, abre o
+painel; com o e-mail e a senha do aluno, a área dele. As permissões são separadas no servidor.
+
+1. **Alunos** (`/admin/alunos`): o cadastro, com nome e e-mail. A senha é criada pelo aluno, pelo link do
+   convite ou de "Primeiro acesso ou esqueci a senha". Os dois dependem do envio de e-mail.
+2. **Curso**: crie o curso e inclua os alunos, já cadastrados ou colando a lista.
+3. **Situação** da matrícula: Pré-matriculado (ainda não pagou), Matriculado, Finalizado ou Cancelado.
+4. **Chamada**: uma por dia de aula, com os matriculados e finalizados.
+5. **Certificados**: **Emitir** vale para os finalizados, a partir da data do curso.
 
 - **Código**: `IEC-2027-7K4M9Q`. O final é aleatório, para ninguém listar a turma trocando o número.
 - **E-mail**: na lista, escreva `Ana Souza; ana@exemplo.com`. Envie um teste para você e depois
   para a turma. Cada aluno recebe o link e o PDF; quem já recebeu não entra no próximo envio.
-- **Privacidade**: o banco guarda o nome e o e-mail do aluno; o e-mail só aparece no painel. A página pública mostra o que está no
+- **Privacidade**: o banco guarda o nome e o e-mail do aluno; o e-mail só aparece no painel e para o próprio aluno. A página pública mostra o que está no
   certificado e não aparece em buscadores.
 - **Cancelar**: a página passa a dizer que o certificado não vale mais. O código não é reutilizado.
 - **Assinatura**: enviada pelo painel e guardada no banco. Não coloque a imagem neste repositório,
