@@ -1,4 +1,5 @@
-import { longPeriod } from "./rules.js";
+import { formatHours, hasTimes } from "../shared/schedule.js";
+import { longDate, longPeriod } from "./rules.js";
 
 export const escapeHtml = (text) =>
   String(text).replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
@@ -76,6 +77,32 @@ export function buildApprovalEmail({ name, email, url, from, replyTo }) {
     html: layout(`<p style="margin:0 0 16px">${escapeHtml(hello)}</p>
 <p style="margin:0 0 24px">${intro}</p>
 <p style="margin:0 0 24px"><a href="${escapeHtml(url)}" style="display:inline-block;padding:12px 24px;background:#0f172a;color:#ffffff;border-radius:8px;text-decoration:none;font-weight:bold">Abrir a área do aluno</a></p>
+<p style="margin:0;color:#475569;font-size:14px">Borgonove Tech</p>`),
+    envelope: { from, to: email },
+  };
+}
+
+/** Tells the student that the enrollment is confirmed, with what the sign-up page says about the course. */
+export function buildEnrollmentEmail({ course, days, name, email, url, from, replyTo }) {
+  const hello = `Olá, ${name.split(" ")[0]}!`;
+  const intro = `Sua matrícula em ${course.name} está confirmada.`;
+  const lines = [
+    ...days.map((day) => ["Data", [longDate(day.date), formatHours(day)].filter(Boolean).join(", ")]),
+    [hasTimes(days) ? "Sobre o horário" : "Horário", course.schedule],
+    ["Local", course.address],
+    ["O que levar", course.signup_note],
+  ].filter(([, value]) => value);
+  const help = "Na área do aluno você acompanha o curso e o conteúdo. Se ainda não criou a sua senha, escolha \"Primeiro acesso ou esqueci a senha\".";
+  return {
+    from: { name: "Borgonove Tech", address: from },
+    to: email,
+    replyTo,
+    subject: `Matrícula confirmada: ${course.name}`,
+    text: `${[hello, intro, lines.map(([label, value]) => `${label}: ${value}`).join("\n"), url, help].filter(Boolean).join("\n\n")}\n\nBorgonove Tech\n`,
+    html: layout(`<p style="margin:0 0 16px">${escapeHtml(hello)}</p>
+<p style="margin:0 0 24px">${escapeHtml(intro)}</p>
+${lines.length > 0 ? `<p style="margin:0 0 24px">${lines.map(([label, value]) => `<strong>${label}:</strong> ${escapeHtml(value)}`).join("<br>")}</p>\n` : ""}<p style="margin:0 0 24px"><a href="${escapeHtml(url)}" style="display:inline-block;padding:12px 24px;background:#0f172a;color:#ffffff;border-radius:8px;text-decoration:none;font-weight:bold">Abrir a área do aluno</a></p>
+<p style="margin:0 0 16px">${escapeHtml(help)}</p>
 <p style="margin:0;color:#475569;font-size:14px">Borgonove Tech</p>`),
     envelope: { from, to: email },
   };
