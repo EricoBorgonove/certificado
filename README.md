@@ -43,7 +43,8 @@ painel; com o e-mail e a senha do aluno, a área dele. As permissões são separ
    - **Página de inscrição** (`/inscricao/1`, com o número do curso): preencha horário, endereço e preço no painel do
      curso e marque **Inscrições abertas**. Quem se inscreve confirma o e-mail e entra como pré-matriculado.
      Mudar para Matriculado também aprova o cadastro e manda ao aluno um e-mail confirmando a matrícula. Ela fecha sozinha depois da data do curso.
-     Cada nova inscrição manda um e-mail para você, com os dados do aluno e o link do curso no painel.
+     Cada nova inscrição manda um e-mail para você, com os dados do aluno e o link do curso no painel, e outro para o aluno,
+     com o valor e o WhatsApp para combinar o pagamento. No curso livre, só você recebe.
    - **Página inicial do site**: o curso com horário, endereço e preço preenchidos aparece lá até a data dele, mesmo com
      as inscrições fechadas. **Ocultar da página inicial**, no mesmo bloco, tira o curso de lá. O site lê `GET /api/cursos`.
    - **Curso livre** (**Novo curso livre**): sem data, chamada e certificado. Quem se inscreve informa só nome e e-mail,

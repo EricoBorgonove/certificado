@@ -15,7 +15,7 @@ import { isCourseName } from "../shared/course.js";
 import { formatHours, hasTimes } from "../shared/schedule.js";
 import { isProfileComplete, PROFILE_FIELDS } from "../shared/profile.js";
 import { createTurnstileVerifier } from "./turnstile.js";
-import { buildApprovalEmail, buildCertificateEmail, buildEnrollmentEmail, buildSignupNotice, escapeHtml } from "./email.js";
+import { buildApprovalEmail, buildCertificateEmail, buildEnrollmentEmail, buildPreEnrollmentEmail, buildSignupNotice, escapeHtml } from "./email.js";
 import { moveId, normalizeFile, normalizeLink, normalizeText, normalizeTitle, sendMaterial } from "./materials.js";
 import { normalizeProfile } from "./profile.js";
 import { CertificateError, createCode, isValidDate, longPeriod, normalizeCode, normalizeCourse, normalizeEmail, normalizeName, normalizeNews, normalizeSignup, normalizeStatus, parseId, parseSignature, parseStudentLine, toAnswer } from "./rules.js";
@@ -189,8 +189,10 @@ export async function buildCertificatesApp({
   async function enter(course, studentId) {
     const entered = await repository.selfEnroll(course.id, studentId);
     if (course.self_paced) await repository.approveStudent(studentId);
-    // Not awaited: the sign-up is done, whatever happens to the notice.
-    if (entered) notifySignup(course, studentId).catch((error) => logError(app, error, "Falha ao avisar a nova inscrição"));
+    // Not awaited: the sign-up is done, whatever happens to the notices.
+    if (!entered) return;
+    notifySignup(course, studentId).catch((error) => logError(app, error, "Falha ao avisar a nova inscrição"));
+    if (!course.self_paced) notifyPreEnrollment(course, studentId).catch((error) => logError(app, error, "Falha ao avisar o aluno da pré-matrícula"));
   }
 
   /** The consent of who signed up alone. What the student had already answered stays. */
@@ -204,6 +206,12 @@ export async function buildCertificatesApp({
     if (!mailer || !mail.notifyTo) return;
     const student = await repository.findStudent(studentId);
     await mailer.sendMail(buildSignupNotice({ course, student, url: `${publicUrl}/admin/cursos/${course.id}`, ...mail }));
+  }
+
+  async function notifyPreEnrollment(course, studentId) {
+    if (!mailer) return;
+    const [{ name, email }, days] = await Promise.all([repository.findStudent(studentId), repository.listCourseDays(course.id)]);
+    await mailer.sendMail(buildPreEnrollmentEmail({ course, days, name, email, url: `${publicUrl}/entrar`, ...mail }));
   }
 
   app.get("/api/inscricao/:id", async (request, reply) => {

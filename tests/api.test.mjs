@@ -648,6 +648,25 @@ describe("API", () => {
     assert.equal((await student("GET", "", undefined, bia)).json().courses.length, 2);
   });
 
+  test("pré-matrícula no site: o aluno recebe uma vez como combinar o pagamento, e no curso livre não", async () => {
+    const { course } = (await call("POST", "cursos", COURSE)).json();
+    await call("PUT", `cursos/${course.id}/inscricao`, SIGNUP);
+    const received = () => mailer.sent.filter((message) => message.to === "bia@exemplo.com" && message.subject.startsWith("Pré-matrícula"));
+    const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+    const bia = await signUp(course.id, "Bia Reis", "bia@exemplo.com");
+    await settle();
+    assert.equal(received().length, 1);
+    for (const text of ["Data: 8 de janeiro de 2027, das 8h às 17h", "Valor: R$ 250", "WhatsApp (92) 98255-3114", "https://wa.me/5592982553114?text="]) assert.ok(received()[0].text.includes(text), text);
+
+    await student("POST", "/inscricao", { courseId: course.id }, bia);
+    const { course: free } = (await call("POST", "cursos", { self_paced: true, name: "Python livre" })).json();
+    await call("PUT", `cursos/${free.id}/inscricao`, { signup_open: true });
+    await student("POST", "/inscricao", { courseId: free.id }, bia);
+    await settle();
+    assert.equal(received().length, 1);
+  });
+
   test("matrícula confirmada: avisa o aluno quando ele passa a matriculado, e a falha do envio aparece no painel", async () => {
     const { course } = (await call("POST", "cursos", COURSE)).json();
     await call("PUT", `cursos/${course.id}/inscricao`, { ...SIGNUP, signup_note: "Notebook" });

@@ -1,4 +1,5 @@
 import { formatHours, hasTimes } from "../shared/schedule.js";
+import { WHATSAPP, whatsappUrl } from "../shared/whatsapp.js";
 import { longDate, longPeriod } from "./rules.js";
 
 export const escapeHtml = (text) =>
@@ -82,16 +83,46 @@ export function buildApprovalEmail({ name, email, url, from, replyTo }) {
   };
 }
 
-/** Tells the student that the enrollment is confirmed, with what the sign-up page says about the course. */
-export function buildEnrollmentEmail({ course, days, name, email, url, from, replyTo }) {
-  const hello = `Olá, ${name.split(" ")[0]}!`;
-  const intro = `Sua matrícula em ${course.name} está confirmada.`;
-  const lines = [
+/** What the sign-up page says about the course: [[label, value]]. */
+function courseLines(course, days) {
+  return [
     ...days.map((day) => ["Data", [longDate(day.date), formatHours(day)].filter(Boolean).join(", ")]),
     [hasTimes(days) ? "Sobre o horário" : "Horário", course.schedule],
     ["Local", course.address],
     ["O que levar", course.signup_note],
   ].filter(([, value]) => value);
+}
+
+/** Tells who signed up alone that the pre-enrollment was received, and how to confirm it. */
+export function buildPreEnrollmentEmail({ course, days, name, email, url, from, replyTo }) {
+  const hello = `Olá, ${name.split(" ")[0]}!`;
+  const intro = `Recebemos a sua pré-matrícula em ${course.name}.`;
+  const next = `Sua matrícula será confirmada depois do pagamento, por Pix ou cartão. Para combinar, fale com a gente no WhatsApp ${WHATSAPP}.`;
+  const lines = [...courseLines(course, days), ...(course.price ? [["Valor", course.price]] : [])];
+  const payUrl = whatsappUrl(course.name, { toPay: true });
+  const help = "Você acompanha a situação da matrícula na área do aluno:";
+  return {
+    from: { name: "Borgonove Tech", address: from },
+    to: email,
+    replyTo,
+    subject: `Pré-matrícula recebida: ${course.name}`,
+    text: `${hello}\n\n${intro}\n\n${next}\n\n${payUrl}\n\n${lines.map(([label, value]) => `${label}: ${value}`).join("\n")}\n\n${help} ${url}\n\nBorgonove Tech\n`,
+    html: layout(`<p style="margin:0 0 16px">${escapeHtml(hello)}</p>
+<p style="margin:0 0 16px">${escapeHtml(intro)}</p>
+<p style="margin:0 0 24px">${escapeHtml(next)}</p>
+<p style="margin:0 0 24px"><a href="${escapeHtml(payUrl)}" style="display:inline-block;padding:12px 24px;background:#0f172a;color:#ffffff;border-radius:8px;text-decoration:none;font-weight:bold">Combinar o pagamento</a></p>
+<p style="margin:0 0 24px">${lines.map(([label, value]) => `<strong>${label}:</strong> ${escapeHtml(value)}`).join("<br>")}</p>
+<p style="margin:0 0 16px">${help} <a href="${escapeHtml(url)}" style="color:#0f172a">${escapeHtml(url.replace(/^https?:\/\//, ""))}</a></p>
+<p style="margin:0;color:#475569;font-size:14px">Borgonove Tech</p>`),
+    envelope: { from, to: email },
+  };
+}
+
+/** Tells the student that the enrollment is confirmed, with what the sign-up page says about the course. */
+export function buildEnrollmentEmail({ course, days, name, email, url, from, replyTo }) {
+  const hello = `Olá, ${name.split(" ")[0]}!`;
+  const intro = `Sua matrícula em ${course.name} está confirmada.`;
+  const lines = courseLines(course, days);
   const help = "Na área do aluno você acompanha o curso e o conteúdo. Se ainda não criou a sua senha, escolha \"Primeiro acesso ou esqueci a senha\".";
   return {
     from: { name: "Borgonove Tech", address: from },
