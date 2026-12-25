@@ -34,6 +34,9 @@ const ERRORS = {
   MATERIAL_NAO_ENCONTRADO: "Este material já foi removido. Recarregue a página.",
   SECAO_NAO_ENCONTRADA: "Esta seção já foi removida. Recarregue a página.",
   CURSO_LIVRE: "Este curso é livre: não tem data, chamada nem certificado.",
+  CURSO_COM_CERTIFICADO: "Este curso já tem certificado emitido e não pode ser excluído. A página de validação depende dele.",
+  CURSO_COM_ALUNOS: "Este curso tem alunos. Recarregue a página e digite o nome do curso para confirmar.",
+  CURSO_NAO_ENCONTRADO: "Este curso não existe mais.",
   CSRF_INVALIDO: "Sua sessão mudou. Recarregue a página e tente de novo.",
 };
 
