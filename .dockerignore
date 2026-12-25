@@ -3,4 +3,5 @@ dist
 .git
 .github
 .env*
+!.env.production
 *.log

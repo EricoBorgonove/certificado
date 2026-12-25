@@ -31,6 +31,7 @@ export function readConfig(env = process.env) {
       from: mailFrom,
       replyTo: env.MAIL_TO || mailFrom,
     },
+    turnstileSecret: env.TURNSTILE_SECRET || "",
     linkedinOrganizationId: env.LINKEDIN_ORGANIZATION_ID || "",
   };
 }

@@ -19,7 +19,8 @@ npm test
 2. **Aplicação** com este repositório, build pelo `Dockerfile`.
 3. **Environment**: `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` e `DB_PASSWORD` iguais aos do site.
    Para enviar por e-mail: `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`,
-   `MAIL_FROM` e `MAIL_TO`, como no site. Opcional: `LINKEDIN_ORGANIZATION_ID`.
+   `MAIL_FROM` e `MAIL_TO`, como no site. Para a verificação da Cloudflare (Turnstile) no login e no cadastro:
+   `TURNSTILE_SECRET`, também a do site. Opcional: `LINKEDIN_ORGANIZATION_ID`.
 4. **Domains**: `certificados.borgonove.com`, porta `3000`, HTTPS ligado.
 
 As tabelas `cert_*` são criadas quando a aplicação inicia. `admin_users` e `admin_sessions` são
@@ -69,6 +70,8 @@ painel; com o e-mail e a senha do aluno, a área dele. As permissões são separ
 - **Campos do cadastro**: a lista e os obrigatórios ficam em `shared/profile.js`.
 - **Privacidade**: o banco guarda os dados pessoais do aluno, que só aparecem para ele e no painel. A página pública mostra o que está no
   certificado e não aparece em buscadores.
+- **Robôs**: login, primeiro acesso, cadastro e inscrição passam pelo Cloudflare Turnstile. Sem `TURNSTILE_SECRET` a verificação
+  fica desligada; se a Cloudflare não responder, o acesso segue só com os limites de tentativas.
 - **Cancelar**: a página passa a dizer que o certificado não vale mais. O código não é reutilizado.
 - **Assinatura**: enviada pelo painel e guardada no banco. Não coloque a imagem neste repositório,
   que é público.

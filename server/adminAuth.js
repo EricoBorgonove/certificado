@@ -35,6 +35,8 @@ export async function registerAdminAuth(app, options) {
     // Students: findStudentByEmail and the sessions of studentAuth.js.
     findStudentByEmail,
     students,
+    // Throws when the request did not come from a person (turnstile.js).
+    requireHuman,
     production = false,
     allowedOrigins = [],
     now = Date.now,
@@ -94,6 +96,7 @@ export async function registerAdminAuth(app, options) {
     if (ipThrottle.isBlocked(ipKey) || userThrottle.isBlocked(userKey)) {
       return fail(reply, 429, "MUITAS_TENTATIVAS");
     }
+    await requireHuman(request);
 
     try {
       const tooLong = username.length > 254 || Buffer.byteLength(password) > 1024;

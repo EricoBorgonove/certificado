@@ -1,10 +1,14 @@
 // The menu's search reads its index from the site (/busca/*.json).
 const SITE = "https://www.borgonove.com https://borgonove.com https://borgonove.tech";
 
+// The check that the visitor is not a robot, in the login and in the sign-up.
+const TURNSTILE = "https://challenges.cloudflare.com";
+
 export const CONTENT_SECURITY_POLICY = [
   "default-src 'self'",
-  "script-src 'self'",
-  `connect-src 'self' ${SITE}`,
+  `script-src 'self' ${TURNSTILE}`,
+  `frame-src ${TURNSTILE}`,
+  `connect-src 'self' ${TURNSTILE} ${SITE}`,
   // https: for the images pasted in the text of a course, as in the blog.
   "img-src 'self' data: blob: https:",
   "style-src 'self' 'unsafe-inline'",

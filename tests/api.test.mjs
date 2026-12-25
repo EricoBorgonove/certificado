@@ -4,6 +4,7 @@ import bcrypt from "bcryptjs";
 import { buildCertificatesApp } from "../server/app.js";
 import { isValidCpf, normalizeProfile } from "../server/profile.js";
 import { CODE_PATTERN, createCode, longDate, longPeriod, normalizeCode, normalizeCourse, parseStudentLine } from "../server/rules.js";
+import { createTurnstileVerifier } from "../server/turnstile.js";
 import { schemaStatements } from "../server/repository.js";
 import { createMemoryAuth, createMemoryCertificates } from "./memoryRepository.mjs";
 
@@ -79,6 +80,79 @@ describe("regras", () => {
     const statements = schemaStatements();
     assert.equal(statements.length, 10);
     for (const statement of statements) assert.match(statement, /^CREATE TABLE IF NOT EXISTS cert_/);
+  });
+});
+
+describe("Cloudflare Turnstile", () => {
+  /** Verifier whose Cloudflare gives this answer. */
+  function verifier(answer) {
+    const requests = [];
+    const errors = [];
+    const verify = createTurnstileVerifier({
+      secret: "segredo",
+      logError: (error) => errors.push(error.message),
+      fetchImpl: async (url, { body }) => {
+        requests.push(Object.fromEntries(body));
+        return answer();
+      },
+    });
+    return { verify, requests, errors };
+  }
+
+  test("aceita só o token que a Cloudflare confirma", async () => {
+    const valid = verifier(() => Response.json({ success: true }));
+    assert.equal(await valid.verify("token", "10.0.0.1"), true);
+    assert.deepEqual(valid.requests, [{ secret: "segredo", response: "token", remoteip: "10.0.0.1" }]);
+    for (const token of [undefined, "", 1, "a".repeat(2049)]) assert.equal(await valid.verify(token), false);
+    assert.equal(valid.requests.length, 1);
+    const used = verifier(() => Response.json({ success: false, "error-codes": ["timeout-or-duplicate"] }));
+    assert.equal(await used.verify("token"), false);
+    assert.deepEqual(used.errors, []);
+  });
+
+  test("falha da Cloudflare ou da chave não tranca o acesso e fica no log", async () => {
+    const failures = [
+      () => Promise.reject(new Error("sem rede")),
+      () => new Response("fora do ar", { status: 502 }),
+      () => Response.json({ success: false, "error-codes": ["invalid-input-secret"] }, { status: 400 }),
+    ];
+    for (const answer of failures) {
+      const { verify, errors } = verifier(answer);
+      assert.equal(await verify("token"), true);
+      assert.equal(errors.length, 1);
+    }
+  });
+
+  test("login, primeiro acesso e cadastro exigem a verificação", async () => {
+    const sent = [];
+    const app = await buildCertificatesApp({
+      mailer: { sendMail: async (message) => sent.push(message) },
+      mail: { from: "contato@borgonove.com" },
+      authRepository: createMemoryAuth({ username: "erico", passwordHash: HASH }),
+      repository: createMemoryCertificates(),
+      logger: false,
+      turnstileSecret: "segredo",
+      fetchImpl: async (url, { body }) => Response.json({ success: body.get("response") === "pessoa" }),
+      admin: { loginFailureDelayMs: 0 },
+    });
+    const post = (url, payload) => app.inject({ method: "POST", url, headers: { host: HOST, origin: `https://${HOST}` }, payload });
+    for (const [url, payload] of [
+      ["/api/entrar", { username: "erico", password: PASSWORD }],
+      ["/api/aluno/cadastro/novo", { name: "Ana Souza", email: "ana@exemplo.com" }],
+      ["/api/aluno/senha/pedir", { email: "ana@exemplo.com" }],
+    ]) {
+      const before = sent.length;
+      for (const turnstileToken of [undefined, "robo"]) {
+        const refused = await post(url, { ...payload, turnstileToken });
+        assert.deepEqual([refused.statusCode, refused.json().error], [403, "CAPTCHA_INVALIDO"]);
+        assert.equal(refused.headers["set-cookie"], undefined);
+      }
+      await new Promise((resolve) => setImmediate(resolve));
+      assert.equal(sent.length, before);
+      assert.equal((await post(url, { ...payload, turnstileToken: "pessoa" })).statusCode, 200);
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    assert.equal(sent.length, 2);
   });
 });
 

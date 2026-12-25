@@ -36,6 +36,7 @@ const app = await buildCertificatesApp({
   repository: pool ? createCertificateRepository(pool) : undefined,
   mailer,
   mail: config.mail,
+  turnstileSecret: config.turnstileSecret,
   production: config.production,
   trustProxy: config.trustProxy,
   timezone: dbConfig.timezone,
@@ -44,6 +45,8 @@ const app = await buildCertificatesApp({
 
 if (pool) await migrateCertificates(pool);
 else app.log.warn("DB_NAME/DB_USER ausentes: a validação e o painel vão responder com erro.");
+
+if (!config.turnstileSecret) app.log.warn("TURNSTILE_SECRET ausente: o login e o cadastro estão sem a verificação da Cloudflare.");
 
 if (!mailer) app.log.warn("SMTP_USER/SMTP_PASS ausentes: o envio por e-mail está desligado.");
 
