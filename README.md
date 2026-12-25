@@ -50,10 +50,11 @@ painel; com o e-mail e a senha do aluno, a área dele. As permissões são separ
 3. **Situação** da matrícula: Pré-matriculado (ainda não pagou), Matriculado, Finalizado ou Cancelado.
 4. **Dias e chamada**: cada curso tem um ou mais dias, com data e horário. A chamada é uma por dia, com os matriculados e
    finalizados, e a frequência sai dela. Um dia com chamada só sai do curso depois que ela é apagada.
-5. **Materiais**: arquivos de até 25 MB ou links, por curso. O aluno matriculado ou finalizado vê na área dele,
-   junto da própria frequência e do certificado; o pré-matriculado e o cancelado não veem.
-   - **Texto do curso**: escrito no painel com o mesmo editor do blog, só em português, e salvo como Markdown. Quem vê é
-     o mesmo grupo dos materiais, em `/aluno/cursos/1`.
+5. **Conteúdo do curso** (`/admin/cursos/1/conteudo`): seções, como "Aula 1", com quantos textos, arquivos (até 25 MB) e links você
+   quiser. As setas mudam a ordem, **Editar** troca o item de seção, e **Ocultar** guarda uma seção ou um item até ficar pronto.
+   O aluno matriculado ou finalizado vê a mesma organização em `/aluno/cursos/1`; o pré-matriculado e o cancelado não veem.
+   - Os textos usam o mesmo editor do blog, só em português, e são salvos como Markdown.
+   - Na primeira vez, o texto e os materiais da versão anterior vão para uma seção chamada "Conteúdo".
 6. **Certificados**: **Emitir** vale para os finalizados, a partir da data do curso.
 
 - **Código**: `IEC-2027-7K4M9Q`. O final é aleatório, para ninguém listar a turma trocando o número.

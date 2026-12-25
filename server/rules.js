@@ -1,5 +1,4 @@
 import { randomInt } from "node:crypto";
-import { COURSE_TEXT_MAX } from "../shared/materials.js";
 
 export class CertificateError extends Error {
   constructor(code, status = 400, field) {
@@ -99,13 +98,6 @@ function normalizeSelfPaced(input) {
   if (!course.name) throw new CertificateError("CAMPO_OBRIGATORIO", 400, "name");
   for (const field of ["name", "content"]) if (course[field].length > TEXT_LIMITS[field]) throw new CertificateError("TEXTO_LONGO", 400, field);
   return course;
-}
-
-/** Markdown of the course, as the editor saves it: the line breaks stay. */
-export function normalizeCourseText(value) {
-  const text = typeof value === "string" ? value.trim() : "";
-  if (text.length > COURSE_TEXT_MAX) throw new CertificateError("TEXTO_LONGO", 400, "text");
-  return text;
 }
 
 export function normalizeCourse(input, { selfPaced = false } = {}) {
