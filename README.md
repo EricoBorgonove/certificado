@@ -45,7 +45,8 @@ painel; com o e-mail e a senha do aluno, a área dele. As permissões são separ
    - **Página inicial do site**: o curso com horário, endereço e preço preenchidos aparece lá até a data dele, mesmo com
      as inscrições fechadas. **Ocultar da página inicial**, no mesmo bloco, tira o curso de lá. O site lê `GET /api/cursos`.
    - **Curso livre** (**Novo curso livre**): sem data, chamada e certificado. Quem se inscreve confirma o e-mail e entra
-     direto como matriculado, com o cadastro aprovado. O tipo é escolhido na criação e não muda depois.
+     direto como matriculado, com o cadastro aprovado. O conteúdo só abre depois que ele completa o cadastro, onde responde
+     se quer receber novidades; qualquer resposta libera. O tipo é escolhido na criação e não muda depois.
    - **QR Code da inscrição**, no topo da página do curso: abre o código na tela, para a turma apontar o celular, e baixa a
      imagem. Ele leva ao formulário de inscrição, que precisa estar aberto.
 3. **Situação** da matrícula: Pré-matriculado (ainda não pagou), Matriculado, Finalizado ou Cancelado.
