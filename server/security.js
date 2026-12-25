@@ -5,7 +5,8 @@ export const CONTENT_SECURITY_POLICY = [
   "default-src 'self'",
   "script-src 'self'",
   `connect-src 'self' ${SITE}`,
-  "img-src 'self' data: blob:",
+  // https: for the images pasted in the text of a course, as in the blog.
+  "img-src 'self' data: blob: https:",
   "style-src 'self' 'unsafe-inline'",
   "font-src 'self' data:",
   "object-src 'none'",

@@ -359,6 +359,7 @@ export async function buildCertificatesApp({
       }
       await repository.updateProfile(current.id, profile);
       if (!current.accepted_at) await repository.setAccepted(current.id, dbNow());
+      if (request.body?.news === true && !current.news_at) await repository.setNews(current.id, dbNow());
       return { ok: true };
     });
 
