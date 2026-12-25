@@ -352,7 +352,6 @@ export async function buildCertificatesApp({
       const name = normalizeName(request.body?.name);
       if (current.cpf && profile.cpf !== current.cpf) throw new CertificateError("CPF_BLOQUEADO", 409, "cpf");
       if (!current.accepted_at && request.body?.accepted !== true) throw new CertificateError("ACEITE_OBRIGATORIO", 400, "accepted");
-      const news = current.news === null ? normalizeNews(request.body?.news) : null;
       if (name !== current.name) {
         // The name is printed on the certificates already issued.
         const issued = (await repository.listStudentCourses(current.id)).some((item) => item.code);
@@ -361,7 +360,6 @@ export async function buildCertificatesApp({
       }
       await repository.updateProfile(current.id, profile);
       if (!current.accepted_at) await repository.setAccepted(current.id, dbNow());
-      if (news !== null) await repository.setNews(current.id, news, dbNow());
       return { ok: true };
     });
 
@@ -372,7 +370,6 @@ export async function buildCertificatesApp({
       if (!current) return fail(reply, 401, "NAO_AUTENTICADO");
       const course = await findOpenCourse(request.body?.courseId);
       if (!course) throw new CertificateError("INSCRICAO_FECHADA", 409);
-      if (current.news === null) await repository.setNews(current.id, normalizeNews(request.body?.news), dbNow());
       await enter(course, current.id);
       return { ok: true };
     });

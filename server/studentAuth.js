@@ -73,9 +73,9 @@ export function registerStudentPassword(app, options) {
 
   const changesByStudent = createRateLimiter({ ...requestEmailLimit, now });
 
-  async function sendCode(student, kind, { validity, validityMs }, { courseId, news, newEmail } = {}) {
+  async function sendCode(student, kind, { validity, validityMs }, { courseId, newEmail } = {}) {
     const code = createAccessCode();
-    await repository.savePasswordToken({ tokenHash: hashToken(normalizeAccessCode(code)), studentId: student.id, courseId, news, newEmail, expiresAtMs: now() + validityMs });
+    await repository.savePasswordToken({ tokenHash: hashToken(normalizeAccessCode(code)), studentId: student.id, courseId, newEmail, expiresAtMs: now() + validityMs });
     // After "#" the code does not reach server logs.
     const url = newEmail ? `${publicUrl}/aluno` : `${publicUrl}/senha#${code}`;
     await mailer.sendMail(buildAccessEmail({ kind, name: student.name, email: newEmail ?? student.email, code, url, validity, ...mail }));
@@ -110,12 +110,11 @@ export function registerStudentPassword(app, options) {
     const name = normalizeName(request.body?.name);
     const email = normalizeEmail(request.body?.email);
     if (!email) throw new CertificateError("CAMPO_OBRIGATORIO", 400, "email");
-    const news = normalizeNews(request.body?.news);
     const wantsCourse = request.body?.courseId !== undefined;
     const course = wantsCourse ? await findOpenCourse(request.body.courseId) : null;
     if (wantsCourse && !course) throw new CertificateError("INSCRICAO_FECHADA", 409);
     if (!signupsByIp.hit(request.ip) || !requestsByEmail.hit(email)) throw new CertificateError("MUITAS_TENTATIVAS", 429);
-    const chosen = { courseId: course?.id, news };
+    const chosen = { courseId: course?.id };
     // Whoever is already registered gets the code of the password instead.
     const known = await repository.findStudentByEmail(email);
     const send = async () => {
@@ -127,13 +126,27 @@ export function registerStudentPassword(app, options) {
     return { ok: true };
   });
 
+  /** The student a code belongs to; the code stays valid. */
+  async function ownerOf(code) {
+    const student = await repository.findPasswordTokenStudent(hashToken(normalizeAccessCode(code)), now());
+    if (!student) throw new CertificateError("CODIGO_INVALIDO", 410, "code");
+    return student;
+  }
+
+  /** Whether the page also has to ask about news: only who is creating the account, or was never asked. */
+  app.post(`${STUDENT_PATH}/senha/conferir`, { preHandler: originGuard }, async (request) => {
+    if (!resetsByIp.hit(request.ip)) throw new CertificateError("MUITAS_TENTATIVAS", 429);
+    return { ok: true, askNews: (await ownerOf(request.body?.code)).news === null };
+  });
+
   app.post(`${STUDENT_PATH}/senha`, { preHandler: originGuard }, async (request, reply) => {
     if (!resetsByIp.hit(request.ip)) throw new CertificateError("MUITAS_TENTATIVAS", 429);
-    // Checked first: a password that is too short must not use up the code.
+    // Checked first: a short password or a missing answer must not use up the code.
     const password = normalizePassword(request.body?.password);
+    const news = (await ownerOf(request.body?.code)).news === null ? normalizeNews(request.body?.news) : null;
     const token = await repository.takePasswordToken(hashToken(normalizeAccessCode(request.body?.code)), now());
     if (!token) throw new CertificateError("CODIGO_INVALIDO", 410, "code");
-    const { studentId, courseId, news } = token;
+    const { studentId, courseId } = token;
     await repository.setStudentPassword(studentId, await hashPassword(password));
     // Ends other sessions and codes: whoever knew the old password is out.
     await repository.clearStudentAccess(studentId);
