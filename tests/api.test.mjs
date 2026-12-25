@@ -616,6 +616,14 @@ describe("API", () => {
     await student("PUT", "/cadastro", { ...PROFILE, name: "Ana Souza", news: true }, ana);
     assert.deepEqual(await accepting(), ["ana@exemplo.com", "bia@exemplo.com"]);
     await choose(false, ana);
+    // The admin records an authorization given in person; saving other data keeps the choice.
+    const anaId = (await call("GET", "alunos")).json().students.find((item) => item.email === "ana@exemplo.com").id;
+    const record = { ...PROFILE, name: "Ana Souza", email: "ana@exemplo.com" };
+    for (const news of [true, undefined]) {
+      await call("PUT", `alunos/${anaId}`, { ...record, news });
+      assert.equal((await call("GET", `alunos/${anaId}`)).json().student.news, true);
+    }
+    await call("PUT", `alunos/${anaId}`, { ...record, news: false });
     // Signing up again without choosing does not turn it off.
     await signUp(course.id, "Bia Reis", "bia@exemplo.com", false);
     assert.deepEqual(await accepting(), ["bia@exemplo.com"]);

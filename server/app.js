@@ -654,7 +654,7 @@ export async function buildCertificatesApp({
 
       routes.get("/alunos/:id", async (request) => {
         const student = await studentOf(request.params.id);
-        return { ok: true, student: { ...profileOf(student), id: student.id, has_password: student.has_password, approval: student.approval } };
+        return { ok: true, student: { ...profileOf(student), id: student.id, news: Boolean(student.news_at), has_password: student.has_password, approval: student.approval } };
       });
 
       routes.post("/alunos/:id/aprovar", async (request) => {
@@ -675,6 +675,9 @@ export async function buildCertificatesApp({
         const input = { name: normalizeName(request.body?.name), email: normalizeEmail(request.body?.email) };
         const emailChanged = await saveStudent(student, input);
         await repository.updateProfile(student.id, profile);
+        // Without the field, the student's own choice stays.
+        const { news } = request.body;
+        if (typeof news === "boolean" && news !== Boolean(student.news_at)) await repository.setNews(student.id, news ? dbNow() : null);
         // The record is saved either way; the panel says whether the code went out.
         const codeSent = emailChanged && (await invite(request, { ...student, ...input }, "changed").then(() => true, () => false));
         return { ok: true, emailChanged, codeSent };

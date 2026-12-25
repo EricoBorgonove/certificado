@@ -14,6 +14,8 @@ export default function AdminAluno() {
   const [student, setStudent] = useState(null);
   const [error, setError] = useState("");
   const [invite, setInvite] = useState(true);
+  // Null until changed here: saving other data keeps the student's own choice.
+  const [news, setNews] = useState(null);
   const title = isNew ? "Novo aluno" : (student?.name ?? "Aluno");
   useTitle(title);
 
@@ -31,7 +33,7 @@ export default function AdminAluno() {
   }, [api, id, isNew]);
 
   async function save(values) {
-    const result = await api(isNew ? "alunos" : `alunos/${id}`, { method: isNew ? "POST" : "PUT", body: values });
+    const result = await api(isNew ? "alunos" : `alunos/${id}`, { method: isNew ? "POST" : "PUT", body: { ...values, ...(news !== null && { news }) } });
     if (!result.ok) return { ok: false, error: result.data.error, field: result.data.field };
     let notice = { text: `Cadastro de ${values.name.trim()} salvo.` };
     if (isNew && invite && values.email.trim()) {
@@ -57,6 +59,12 @@ export default function AdminAluno() {
             <label className="flex cursor-pointer items-center gap-3">
               <input type="checkbox" className="h-5 w-5" checked={invite} onChange={(event) => setInvite(event.target.checked)} />
               Enviar o convite por e-mail ao salvar
+            </label>
+          )}
+          {!isNew && (
+            <label className="flex cursor-pointer items-center gap-3">
+              <input type="checkbox" className="h-5 w-5" checked={news ?? student.news} onChange={(event) => setNews(event.target.checked)} />
+              Autorizou receber novidades e ofertas de cursos por e-mail
             </label>
           )}
           <ProfileForm
