@@ -55,7 +55,8 @@ export default function Turnstile({ ref }) {
           sitekey: SITE_KEY,
           theme,
           language: language === "en" ? "en" : "pt-br",
-          size: "flexible",
+          // "flexible" needs 300 px, more than the form has on a narrow phone.
+          size: containerRef.current.clientWidth < 300 ? "compact" : "flexible",
           callback: finish,
           // The widget starts another challenge by itself.
           "expired-callback": () => {
