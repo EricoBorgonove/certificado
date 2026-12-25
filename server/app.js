@@ -11,6 +11,7 @@ import { isAllowedOrigin, securityHeaders } from "./security.js";
 import { renderCertificate } from "./pdf.js";
 import { createStudentSessions, registerStudentPassword } from "./studentAuth.js";
 import { COURSE_TEXT_MAX, MATERIAL_MAX_BYTES } from "../shared/materials.js";
+import { isCourseName } from "../shared/course.js";
 import { formatHours, hasTimes } from "../shared/schedule.js";
 import { isProfileComplete, PROFILE_FIELDS } from "../shared/profile.js";
 import { createTurnstileVerifier } from "./turnstile.js";
@@ -511,6 +512,16 @@ export async function buildCertificatesApp({
         if (classesFrom(await repository.listAttendance(course.id)).some(({ date }) => !dates.has(date))) throw new CertificateError("DIA_COM_CHAMADA", 409, "days");
         await repository.updateCourse(course.id, input);
         return details(course.id);
+      });
+
+      /** With students, the name of the course has to be typed: they may have entered after the page was opened. */
+      routes.delete("/cursos/:id", async (request) => {
+        const course = await courseOf(request);
+        const enrolled = await repository.listParticipants(course.id);
+        if (enrolled.some((person) => person.code)) throw new CertificateError("CURSO_COM_CERTIFICADO", 409);
+        if (enrolled.length > 0 && !isCourseName(request.body?.name, course.name)) throw new CertificateError("CURSO_COM_ALUNOS", 409, "name");
+        if (!(await repository.deleteCourse(course.id))) throw new CertificateError("CURSO_COM_CERTIFICADO", 409);
+        return { ok: true };
       });
 
       routes.put("/cursos/:id/inscricao", async (request) => {

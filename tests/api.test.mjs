@@ -871,6 +871,36 @@ describe("API", () => {
     }
   });
 
+  test("excluir curso: com alunos pede o nome, apaga tudo dele e mantém os alunos e os outros cursos", async () => {
+    const { course, participants } = await courseWith(["Ana Souza; ana@exemplo.com"]);
+    const { course: other } = await courseWith(["Ana Souza; ana@exemplo.com"], { name: "Outro curso" });
+    await call("PUT", `cursos/${course.id}/chamada`, { date: "2027-01-08", present: [participants[0].id] });
+    await call("POST", `secoes/${await addSection(course.id)}/textos`, { title: "Texto", text: "Olá" });
+    await addSection(other.id);
+    assert.equal((await call("DELETE", `cursos/${course.id}`, undefined, { cookie: "" })).statusCode, 401);
+    assert.equal((await call("DELETE", `cursos/${course.id}`, undefined, { "x-csrf-token": "x" })).statusCode, 403);
+    for (const body of [undefined, { name: "" }, { name: "Outro curso" }]) assert.equal((await call("DELETE", `cursos/${course.id}`, body)).json().error, "CURSO_COM_ALUNOS");
+    assert.equal((await call("GET", `cursos/${course.id}`)).json().participants.length, 1);
+
+    assert.deepEqual((await call("DELETE", `cursos/${course.id}`, { name: ` ${COURSE.name.toUpperCase()} ` })).json(), { ok: true });
+    for (const method of ["GET", "DELETE"]) assert.equal((await call(method, `cursos/${course.id}`)).json().error, "CURSO_NAO_ENCONTRADO");
+    assert.deepEqual((await call("GET", "alunos")).json().students.map((item) => [item.name, item.courses.map(({ name }) => name)]), [["Ana Souza", ["Outro curso"]]]);
+    const kept = (await call("GET", `cursos/${other.id}`)).json();
+    assert.deepEqual([kept.participants.length, kept.content.sections], [1, 1]);
+
+    const { course: empty } = (await call("POST", "cursos", COURSE)).json();
+    assert.equal((await call("DELETE", `cursos/${empty.id}`)).statusCode, 200);
+  });
+
+  test("curso com certificado emitido, mesmo cancelado, não é excluído", async () => {
+    const { course, person } = await issueFor("Ana Souza");
+    for (const revoked of [false, true]) {
+      await call("POST", `matriculas/${person.id}/revogar`, { revoked });
+      assert.equal((await call("DELETE", `cursos/${course.id}`, { name: course.name })).json().error, "CURSO_COM_CERTIFICADO");
+    }
+    assert.equal((await app.inject(`/api/certificados/${person.code}`)).statusCode, 200);
+  });
+
   test("consultas a códigos inexistentes são limitadas", async () => {
     for (let i = 0; i < 10; i += 1) {
       assert.equal((await app.inject("/api/certificados/IEC-2027-AAAAAA")).statusCode, 404);

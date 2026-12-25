@@ -59,6 +59,15 @@ export function createMemoryCertificates() {
     async updateCourse(id, course) {
       Object.assign(courses.find((item) => item.id === id), course);
     },
+    async deleteCourse(id) {
+      const own = participants.filter((item) => item.course_id === id);
+      if (own.some((item) => item.code)) return false;
+      const remove = (list, matches) => list.splice(0, list.length, ...list.filter((item) => !matches(item)));
+      remove(attendance, (item) => own.some((person) => person.id === item.participant_id));
+      for (const list of [participants, materials, sections]) remove(list, (item) => item.course_id === id);
+      remove(courses, (item) => item.id === id);
+      return true;
+    },
     async setSignature(id, signature) {
       courses.find((item) => item.id === id).signature = signature;
     },
