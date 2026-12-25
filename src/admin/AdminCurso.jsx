@@ -12,6 +12,12 @@ import { STATUS_OPTIONS } from "./status";
 import { formatDate, formatPeriod, useTitle } from "../text";
 import { useCertificatesApi } from "./useCertificatesApi";
 
+// What the server answers about the enrollment notice.
+const STATUS_NOTICES = {
+  sent: " O aluno foi avisado por e-mail.",
+  failed: " O e-mail de aviso ao aluno não saiu.",
+};
+
 export default function AdminCurso() {
   const { id } = useParams();
   const api = useCertificatesApi();
@@ -55,7 +61,7 @@ export default function AdminCurso() {
     setBusy(false);
     if (result.ok) setDetails(result.data);
     const text = result.ok ? done?.(result.data) : result.message;
-    setNotice(text ? { tone: result.ok ? "info" : "error", text } : null);
+    setNotice(text ? { tone: result.ok && result.data.notice !== "failed" ? "info" : "error", text } : null);
     return result;
   }
 
@@ -244,7 +250,7 @@ export default function AdminCurso() {
                         className="min-w-[11rem]"
                         value={person.status}
                         disabled={busy || Boolean(person.code)}
-                        onChange={(event) => run(`matriculas/${person.id}`, { method: "PATCH", body: { status: event.target.value } }, () => `Situação de ${person.name} salva.`)}
+                        onChange={(event) => run(`matriculas/${person.id}`, { method: "PATCH", body: { status: event.target.value } }, ({ notice: sent }) => `Situação de ${person.name} salva.${STATUS_NOTICES[sent] ?? ""}`)}
                       >
                         {statusesOf(person).map(([status, label]) => <option key={status} value={status}>{label}</option>)}
                       </Select>

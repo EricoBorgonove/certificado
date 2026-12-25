@@ -53,7 +53,7 @@ export default function SignupSettings({ course, days, started, publicUrl, busy,
       <p className="ui-muted">
         {selfPaced
           ? "Quem se inscreve confirma o e-mail e entra na hora, já com acesso ao texto e aos materiais. O cadastro fica aprovado sozinho."
-          : "Quem se inscreve confirma o e-mail e entra no curso como pré-matriculado. Quando ele pagar, mude a situação para Matriculado; isso também aprova o cadastro. A página usa ainda o nome, a data, o conteúdo e quem assina, dos dados do curso, e fecha sozinha depois da data."}
+          : "Quem se inscreve confirma o e-mail e entra no curso como pré-matriculado. Quando ele pagar, mude a situação para Matriculado; isso também aprova o cadastro e avisa o aluno por e-mail. A página usa ainda o nome, a data, o conteúdo e quem assina, dos dados do curso, e fecha sozinha depois da data."}
       </p>
       <form className="grid gap-5" onSubmit={save}>
         {!selfPaced && <div className="grid items-start gap-5 sm:grid-cols-2">

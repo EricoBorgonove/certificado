@@ -648,6 +648,35 @@ describe("API", () => {
     assert.equal((await student("GET", "", undefined, bia)).json().courses.length, 2);
   });
 
+  test("matrícula confirmada: avisa o aluno quando ele passa a matriculado, e a falha do envio aparece no painel", async () => {
+    const { course } = (await call("POST", "cursos", COURSE)).json();
+    await call("PUT", `cursos/${course.id}/inscricao`, { ...SIGNUP, signup_note: "Notebook" });
+    const names = ["Ana Souza; ana@exemplo.com", "Bia Reis"];
+    const [ana, bia] = (await call("POST", `cursos/${course.id}/alunos`, { names, status: "pending" })).json().participants;
+    const change = async (person, status) => (await call("PATCH", `matriculas/${person.id}`, { status })).json();
+
+    assert.equal((await change(ana, "enrolled")).notice, "sent");
+    const [message] = mailer.sent;
+    assert.deepEqual([message.to, message.subject], ["ana@exemplo.com", `Matrícula confirmada: ${COURSE.name}`]);
+    for (const text of ["Data: 8 de janeiro de 2027, das 8h às 17h", "Local: Rua Um, 10", "O que levar: Notebook", "https://certificados.borgonove.com/entrar"]) assert.ok(message.text.includes(text), text);
+
+    // The same status again, finishing and going back, and who has no e-mail: nothing to send.
+    for (const status of ["enrolled", "finished", "enrolled", "canceled"]) assert.equal((await change(ana, status)).notice, null);
+    assert.equal((await change(bia, "enrolled")).notice, null);
+    assert.equal(mailer.sent.length, 1);
+
+    mailer.failure = new Error("recusado");
+    const failed = await change(ana, "enrolled");
+    assert.deepEqual([failed.ok, failed.notice, failed.participants.find((person) => person.id === ana.id).status], [true, "failed", "enrolled"]);
+
+    // After the last day there is no place to confirm.
+    mailer.failure = null;
+    const { participants } = await courseWith(["Caio Dias; caio@exemplo.com"], { days: [TWO_DAYS[0]] });
+    await change(participants[0], "canceled");
+    assert.equal((await change(participants[0], "enrolled")).notice, null);
+    assert.equal(mailer.sent.length, 1);
+  });
+
   test("curso livre: só nome e resumo, inscrição sem data e acesso na hora, sem chamada nem certificado", async () => {
     assert.equal((await call("POST", "cursos", { self_paced: true, name: " " })).json().field, "name");
     const { course, days, started } = (await call("POST", "cursos", { self_paced: true, name: "Python livre", content: "Do zero." })).json();
