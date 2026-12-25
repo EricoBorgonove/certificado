@@ -1,8 +1,15 @@
 const isTrue = (value) => ["1", "true", "yes", "on"].includes(String(value).trim().toLowerCase());
 
+/**
+ * MAIL_FROM may come as "Name <address>". Only the address is used: the name shown to the
+ * student is always "Borgonove Tech" (email.js).
+ */
+const addressOnly = (value = "") => (/<([^<>]+)>/.exec(value)?.[1] ?? value).trim();
+
 /** Reads the configuration from environment variables (see .env.example). */
 export function readConfig(env = process.env) {
   const smtpPort = Number(env.SMTP_PORT || 465);
+  const mailFrom = addressOnly(env.MAIL_FROM) || env.SMTP_USER || "";
   return {
     production: env.NODE_ENV === "production",
     port: Number(env.PORT || 3000),
@@ -21,8 +28,8 @@ export function readConfig(env = process.env) {
       pass: env.SMTP_PASS || "",
     },
     mail: {
-      from: env.MAIL_FROM || env.SMTP_USER || "",
-      replyTo: env.MAIL_TO || env.MAIL_FROM || env.SMTP_USER || "",
+      from: mailFrom,
+      replyTo: env.MAIL_TO || mailFrom,
     },
     linkedinOrganizationId: env.LINKEDIN_ORGANIZATION_ID || "",
   };
