@@ -383,12 +383,7 @@ export function formatFullDate(isoDate, language = "pt") {
   return new Intl.DateTimeFormat(language === "en" ? "en-US" : "pt-BR", { dateStyle: "full", timeZone: "UTC" }).format(new Date(`${isoDate}T00:00:00Z`));
 }
 
-export function whatsappUrl(course, { toPay = false } = {}) {
-  const base = "https://wa.me/5592982553114?text=";
-  if (toPay) return `${base}${encodeURIComponent(`Olá! Fiz a pré-matrícula no curso ${course} e quero combinar o pagamento.`)}`;
-  const message = course ? `Olá! Tenho uma dúvida sobre o curso ${course}.` : "Olá! Tenho uma dúvida sobre as inscrições.";
-  return `${base}${encodeURIComponent(message)}`;
-}
+export { whatsappUrl } from "../shared/whatsapp";
 
 /** 1536000 -> "1,5 MB" */
 export function formatSize(bytes, language = "pt") {
