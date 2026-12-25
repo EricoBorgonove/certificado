@@ -81,6 +81,24 @@ export function buildApprovalEmail({ name, email, url, from, replyTo }) {
   };
 }
 
+/** Tells the admin that someone entered a course alone. Replying writes to the student. */
+export function buildSignupNotice({ course, student, url, from, notifyTo }) {
+  const status = course.self_paced ? "Matriculado, com acesso na hora (curso livre)" : "Pré-matriculado, aguardando pagamento";
+  const lines = [["Curso", course.name], ["Aluno", student.name], ["E-mail", student.email], ["Telefone", student.phone || "ainda não informado"], ["Situação", status]];
+  return {
+    from: { name: "Borgonove Tech", address: from },
+    to: notifyTo,
+    replyTo: { name: student.name, address: student.email },
+    subject: `Nova inscrição: ${student.name} em ${course.name}`,
+    text: `Nova inscrição\n\n${lines.map(([label, value]) => `${label}: ${value}`).join("\n")}\n\n${url}\n\nBorgonove Tech\n`,
+    html: layout(`<p style="margin:0 0 16px;font-size:20px;font-weight:bold">Nova inscrição</p>
+<p style="margin:0 0 24px">${lines.map(([label, value]) => `<strong>${label}:</strong> ${escapeHtml(value)}`).join("<br>")}</p>
+<p style="margin:0 0 24px"><a href="${escapeHtml(url)}" style="display:inline-block;padding:12px 24px;background:#0f172a;color:#ffffff;border-radius:8px;text-decoration:none;font-weight:bold">Abrir o curso no painel</a></p>
+<p style="margin:0;color:#475569;font-size:14px">Borgonove Tech</p>`),
+    envelope: { from, to: notifyTo },
+  };
+}
+
 /** The message that delivers a certificate: the link, and the PDF attached. */
 export function buildCertificateEmail({ course, name, email, code, url, pdf, from, replyTo }) {
   const firstName = name.split(" ")[0];
