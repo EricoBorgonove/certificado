@@ -15,7 +15,7 @@ import { isCourseName } from "../shared/course.js";
 import { formatHours, hasTimes } from "../shared/schedule.js";
 import { isProfileComplete, PROFILE_FIELDS } from "../shared/profile.js";
 import { createTurnstileVerifier } from "./turnstile.js";
-import { buildApprovalEmail, buildCertificateEmail, buildSignupNotice, escapeHtml } from "./email.js";
+import { buildApprovalEmail, buildCertificateEmail, buildEnrollmentEmail, buildSignupNotice, escapeHtml } from "./email.js";
 import { moveId, normalizeFile, normalizeLink, normalizeText, normalizeTitle, sendMaterial } from "./materials.js";
 import { normalizeProfile } from "./profile.js";
 import { CertificateError, createCode, isValidDate, longPeriod, normalizeCode, normalizeCourse, normalizeEmail, normalizeName, normalizeNews, normalizeSignup, normalizeStatus, parseId, parseSignature, parseStudentLine, toAnswer } from "./rules.js";
@@ -494,6 +494,20 @@ export async function buildCertificatesApp({
         // Enrolling someone who signed up alone is also approving them.
         await repository.approveStudent(studentId);
       }
+      /** Tells the student about the enrollment: "sent", "failed", or null when there is nothing to send. */
+      async function notifyEnrollment(request, { course_id: courseId, name, email }) {
+        const course = await repository.findCourse(courseId);
+        const over = !course.self_paced && course.end_date < dbNow().slice(0, 10);
+        if (!mailer || !email || over) return null;
+        try {
+          const days = await repository.listCourseDays(courseId);
+          await mailer.sendMail(buildEnrollmentEmail({ course, days, name, email, url: `${publicUrl}/entrar`, ...mail }));
+          return "sent";
+        } catch (error) {
+          logError(request, error, "Falha ao avisar da matrícula");
+          return "failed";
+        }
+      }
       async function details(id) {
         const { signature, ...course } = await repository.findCourse(id);
         return {
@@ -847,7 +861,11 @@ export async function buildCertificatesApp({
         await repository.setStatus(participant.id, status);
         // Confirming who signed up alone is also approving them.
         if (IN_CLASS.has(status)) await repository.approveStudent(participant.student_id);
-        return details(participant.course_id);
+        // Going back from "finished" only corrects the panel: the student was already enrolled.
+        const confirmed = status === "enrolled" && !IN_CLASS.has(participant.status);
+        // The status is saved either way; the panel says whether the notice went out.
+        const notice = confirmed ? await notifyEnrollment(request, participant) : null;
+        return { ...(await details(participant.course_id)), notice };
       });
 
       routes.delete("/matriculas/:id", async (request) => {
