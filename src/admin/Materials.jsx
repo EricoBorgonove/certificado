@@ -5,7 +5,7 @@ import { formatSize } from "../text";
 
 const ACCEPT = Object.keys(MATERIAL_TYPES).map((extension) => `.${extension}`).join(",");
 
-/** Links and files of a course, for the students who are enrolled or finished. */
+/** Links and files of a course, for the students who are in it. */
 export default function Materials({ course, materials, busy, run }) {
   const [link, setLink] = useState({ title: "", url: "" });
   const [title, setTitle] = useState("");
@@ -36,7 +36,7 @@ export default function Materials({ course, materials, busy, run }) {
 
   return (
     <Panel title="Materiais">
-      <p className="ui-muted">Aparecem na área do aluno para quem está matriculado ou finalizado. Pré-matriculados e cancelados não veem.</p>
+      <p className="ui-muted">{course.self_paced ? "Aparecem na área do aluno para quem se inscreveu." : "Aparecem na área do aluno para quem está matriculado ou finalizado. Pré-matriculados e cancelados não veem."}</p>
       {materials.length > 0 && (
         <ul className="grid gap-1">
           {materials.map((item) => (

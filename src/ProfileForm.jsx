@@ -1,6 +1,7 @@
 import { useId, useState } from "react";
 import { AppLink, Button, Field, Toast } from "@borgonove/ui";
 import { formatValue, PROFILE_FIELDS } from "../shared/profile";
+import NewsChoice from "./NewsChoice";
 import { useText } from "./text";
 
 /**
@@ -8,7 +9,7 @@ import { useText } from "./text";
  * to { ok, error, field }. The admin also edits the e-mail and may leave
  * fields empty; the student agrees to the use of the data the first time.
  */
-export default function ProfileForm({ student = {}, forAdmin = false, nameLocked = false, emailHint, submitLabel, onSave }) {
+export default function ProfileForm({ student = {}, forAdmin = false, nameLocked = false, askNews = false, emailHint, submitLabel, onSave }) {
   const { t, language } = useText();
   const consentId = useId();
   const [values, setValues] = useState(() => ({
@@ -17,6 +18,7 @@ export default function ProfileForm({ student = {}, forAdmin = false, nameLocked
     ...Object.fromEntries(PROFILE_FIELDS.map(({ key, kind }) => [key, formatValue(kind, student[key])])),
   }));
   const [accepted, setAccepted] = useState(Boolean(student.accepted_at));
+  const [news, setNews] = useState(false);
   const [failure, setFailure] = useState(null);
   const [saving, setSaving] = useState(false);
 
@@ -30,7 +32,7 @@ export default function ProfileForm({ student = {}, forAdmin = false, nameLocked
     event.preventDefault();
     const form = event.currentTarget;
     setSaving(true);
-    const result = await onSave({ ...values, accepted });
+    const result = await onSave({ ...values, accepted, ...(askNews && { news }) });
     setSaving(false);
     setFailure(result.ok ? null : result);
     if (!result.ok) form.elements.namedItem(result.field ?? "")?.focus?.();
@@ -74,6 +76,7 @@ export default function ProfileForm({ student = {}, forAdmin = false, nameLocked
           </label>
         </div>
       )}
+      {askNews && <NewsChoice checked={news} onChange={setNews} />}
       <Button type="submit" className="w-fit" disabled={saving}>{submitLabel}</Button>
     </form>
   );

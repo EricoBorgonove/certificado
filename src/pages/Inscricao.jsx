@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useEffect, useRef, useState } from "react";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { Button, Field, Notice, PageTemplate, Panel, Toast } from "@borgonove/ui";
+import NewsChoice from "../NewsChoice";
 import { formatHours, hasTimes } from "../../shared/schedule";
 import { studentApi } from "../studentApi";
 import { formatFullDate, useText, useTitle, whatsappUrl } from "../text";
@@ -17,6 +18,7 @@ async function loadPage(id) {
     failed: !course.ok && course.error !== "INSCRICAO_FECHADA",
     course: course.ok ? course.course : null,
     student: area.authenticated ? area.student : null,
+    news: Boolean(area.news),
     enrolled: Boolean(area.courses?.some((item) => item.courseId === course.course?.id)),
   };
 }
@@ -54,8 +56,11 @@ export default function Inscricao() {
   const [page, setPage] = useState();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
+  const [news, setNews] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const { hash } = useLocation();
+  const formRef = useRef(null);
   const course = page?.course;
   useTitle(course?.name ?? t.enrollTitle);
 
@@ -68,6 +73,11 @@ export default function Inscricao() {
       active = false;
     };
   }, [id]);
+
+  // The QR code opens the page at the form, which only exists after the course is loaded.
+  useEffect(() => {
+    if (course && hash === "#cadastro") formRef.current?.scrollIntoView();
+  }, [course, hash]);
 
   if (!page) return <PageTemplate><p role="status">{t.loadingArea}</p></PageTemplate>;
 
@@ -89,8 +99,8 @@ export default function Inscricao() {
     event.preventDefault();
     setBusy(true);
     const result = page.student
-      ? await studentApi("/inscricao", { courseId: course.id })
-      : await studentApi("/cadastro/novo", { name, email, courseId: course.id });
+      ? await studentApi("/inscricao", { courseId: course.id, news })
+      : await studentApi("/cadastro/novo", { name, email, courseId: course.id, news });
     setBusy(false);
     if (!result.ok) setError(result.field === "name" ? t.nameRequired : (t.loginErrors[result.error] ?? t.errorText));
     else if (page.student) navigate("/aluno");
@@ -98,26 +108,30 @@ export default function Inscricao() {
   }
 
   return (
-    <PageTemplate eyebrow={t.enrollOpen} title={course.name} description={t.enrollDescription}>
-      <div className="grid items-start gap-8 lg:grid-cols-2">
-        <Details course={course} />
-        <Panel as="form" title={t.enrollTitle} onSubmit={submit} noValidate>
-          <Toast notice={error && { tone: "error", text: error }} onClose={() => setError("")} />
-          {page.enrolled && <Notice>{t.alreadyEnrolled}</Notice>}
-          {!page.student && (
-            <>
-              <p className="ui-muted">{t.enrollSteps}</p>
-              <Field label={t.fullName} hint={t.fullNameHint} value={name} onChange={(event) => setName(event.target.value)} autoComplete="name" maxLength={120} />
-              <Field label={t.email} type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" maxLength={254} />
-            </>
-          )}
-          {page.student && !page.enrolled && <p className="ui-muted">{t.enrollAs(page.student.name, page.student.email)}</p>}
-          <div className="ui-actions">
-            {page.enrolled ? <Button to="/aluno">{t.openArea}</Button> : <Button type="submit" disabled={busy}>{t.enroll}</Button>}
-            {!page.student && <Button to="/entrar" state={{ studentPage: `/inscricao/${course.id}` }} variant="secondary">{t.haveAccount}</Button>}
-          </div>
-          {doubts}
-        </Panel>
+    <PageTemplate eyebrow={t.enrollOpen} title={course.name} description={course.selfPaced ? course.content || t.selfPacedDescription : t.enrollDescription}>
+      <div className={course.selfPaced ? "max-w-xl" : "grid items-start gap-8 lg:grid-cols-2"}>
+        {!course.selfPaced && <Details course={course} />}
+        {/* The margin leaves room for the fixed menu. */}
+        <div ref={formRef} className="scroll-mt-28">
+          <Panel as="form" title={t.enrollTitle} onSubmit={submit} noValidate>
+            <Toast notice={error && { tone: "error", text: error }} onClose={() => setError("")} />
+            {page.enrolled && <Notice>{t.alreadyEnrolled}</Notice>}
+            {!page.student && (
+              <>
+                <p className="ui-muted">{course.selfPaced ? t.selfPacedSteps : t.enrollSteps}</p>
+                <Field label={t.fullName} hint={course.selfPaced ? undefined : t.fullNameHint} value={name} onChange={(event) => setName(event.target.value)} autoComplete="name" maxLength={120} />
+                <Field label={t.email} type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" maxLength={254} />
+              </>
+            )}
+            {page.student && !page.enrolled && <p className="ui-muted">{t.enrollAs(page.student.name, page.student.email)}</p>}
+            {!page.enrolled && !page.news && <NewsChoice checked={news} onChange={setNews} />}
+            <div className="ui-actions">
+              {page.enrolled ? <Button to="/aluno">{t.openArea}</Button> : <Button type="submit" disabled={busy}>{t.enroll}</Button>}
+              {!page.student && <Button to="/entrar" state={{ studentPage: `/inscricao/${course.id}` }} variant="secondary">{t.haveAccount}</Button>}
+            </div>
+            {doubts}
+          </Panel>
+        </div>
       </div>
     </PageTemplate>
   );

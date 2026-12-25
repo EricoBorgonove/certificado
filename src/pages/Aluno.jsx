@@ -2,10 +2,12 @@ import { useEffect, useState } from "react";
 import { Navigate } from "react-router-dom";
 import { Badge, Button, EmptyState, Notice, PageTemplate, Panel, Toast } from "@borgonove/ui";
 import EmailChange from "../EmailChange";
+import MaterialList from "../MaterialList";
+import NewsChoice from "../NewsChoice";
 import { formatHours } from "../../shared/schedule";
 import ProfileForm from "../ProfileForm";
 import { studentApi } from "../studentApi";
-import { formatDate, formatPeriod, formatSize, linkedinUrl, useText, useTitle, whatsappUrl } from "../text";
+import { formatDate, formatPeriod, linkedinUrl, useText, useTitle, whatsappUrl } from "../text";
 
 function DayText({ day }) {
   const { language } = useText();
@@ -18,28 +20,26 @@ function DayText({ day }) {
   );
 }
 
+function MaterialsSection({ item }) {
+  const { t } = useText();
+  return (
+    <section>
+      <h3 className="mb-2 font-semibold">{t.materials}</h3>
+      {item.materials.length === 0 && <p className="ui-muted">{t.noMaterials}</p>}
+      <MaterialList materials={item.materials} />
+    </section>
+  );
+}
+
 /** Materials and attendance: only who is enrolled or finished gets here. */
 function Classroom({ item }) {
-  const { t, language } = useText();
+  const { t } = useText();
   // present is null while the day has no roll call.
   const classes = item.days.filter((day) => day.present !== null);
   const present = classes.filter((day) => day.present).length;
   return (
     <div className="grid items-start gap-8 md:grid-cols-2">
-      <section>
-        <h3 className="mb-2 font-semibold">{t.materials}</h3>
-        {item.materials.length === 0 && <p className="ui-muted">{t.noMaterials}</p>}
-        <ul className="grid gap-1">
-          {item.materials.map((material) => (
-            <li key={material.id}>
-              <a className="block break-words py-2" href={material.url ?? `/api/aluno/materiais/${material.id}`} target="_blank" rel="noreferrer">
-                <span className="underline">{material.title}</span>{" "}
-                <span className="ui-muted">({material.url ? t.link : `${material.fileName.split(".").pop().toUpperCase()}, ${formatSize(material.fileSize, language)}`})</span>
-              </a>
-            </li>
-          ))}
-        </ul>
-      </section>
+      <MaterialsSection item={item} />
       <section>
         <h3 className="mb-2 font-semibold">{t.attendance}</h3>
         <p className={classes.length === 0 ? "ui-muted" : ""}>{classes.length === 0 ? t.noAttendance : t.attendanceSummary(present, classes.length)}</p>
@@ -58,9 +58,22 @@ function Classroom({ item }) {
 
 function CourseCard({ item }) {
   const { t, language } = useText();
+  const inClass = item.status === "enrolled" || item.status === "finished";
+  const read = item.hasText && <Button to={`/aluno/cursos/${item.courseId}`} className="w-fit">{t.openContent}</Button>;
+  if (item.selfPaced) {
+    return (
+      <Panel>
+        <Badge tone={inClass ? "success" : "neutral"}>{t.status[item.status]}</Badge>
+        <h2 className="text-xl font-bold">{item.course}</h2>
+        {read}
+        {/* With only the text, there is no need to say that the files are missing. */}
+        {inClass && (item.materials.length > 0 || !item.hasText) && <MaterialsSection item={item} />}
+      </Panel>
+    );
+  }
   return (
     <Panel>
-      <Badge tone={item.status === "finished" || item.status === "enrolled" ? "success" : "neutral"}>{t.status[item.status]}</Badge>
+      <Badge tone={inClass ? "success" : "neutral"}>{t.status[item.status]}</Badge>
       <header>
         <h2 className="mb-2 text-xl font-bold">{item.course}</h2>
         <p className="ui-muted">
@@ -76,7 +89,8 @@ function CourseCard({ item }) {
           </ul>
         </section>
       )}
-      {(item.status === "enrolled" || item.status === "finished") && <Classroom item={item} />}
+      {read}
+      {inClass && <Classroom item={item} />}
       {item.status === "finished" && <h3 className="font-semibold">{t.certificate}</h3>}
       {item.status === "finished" && !item.code && <p className="ui-muted">{item.revoked ? t.revokedTitle : t.waitingCertificate}</p>}
       {item.code && (
@@ -120,6 +134,12 @@ export default function Aluno() {
     window.scrollTo(0, 0);
   }
 
+  async function changeNews(news) {
+    const { ok } = await studentApi("/novidades", { news }, "PUT");
+    if (ok) setArea((current) => ({ ...current, news }));
+    setNotice(ok ? { text: news ? t.newsOn : t.newsOff } : { tone: "error", text: t.errorText });
+  }
+
   async function signOut() {
     const { ok } = await studentApi("/sair", {});
     if (ok) setArea({ ok: true, authenticated: false });
@@ -136,6 +156,16 @@ export default function Aluno() {
   }
   if (!area.authenticated) return <Navigate to="/entrar" replace />;
 
+  // Who came only for the materials finds them first; the other details can wait.
+  const coursesFirst = !editing && area.courses.length > 0 && area.courses.every((item) => item.selfPaced);
+  const profile = (!area.complete || editing) && (
+    <Panel title={area.complete ? t.myData : t.completeTitle}>
+      {!area.complete && <p className="ui-muted">{t.completeText}</p>}
+      <ProfileForm student={area.student} askNews={!area.student.accepted_at && !area.news} nameLocked={area.nameLocked} emailHint={editing ? t.emailBelow : undefined} submitLabel={t.saveProfile} onSave={saveProfile} />
+      {editing && <Button variant="secondary" className="w-fit" onClick={() => setEditing(false)}>{t.cancel}</Button>}
+    </Panel>
+  );
+
   return (
     <PageTemplate
       eyebrow={t.studentTitle}
@@ -151,16 +181,13 @@ export default function Aluno() {
       <Toast notice={notice} onClose={() => setNotice(null)} />
       {/* Who signed up for a course reads about the payment there. */}
       {area.complete && !area.approved && area.courses.length === 0 && <Notice>{t.waitingApproval}</Notice>}
-      {(!area.complete || editing) && (
-        <Panel title={area.complete ? t.myData : t.completeTitle}>
-          {!area.complete && <p className="ui-muted">{t.completeText}</p>}
-          <ProfileForm student={area.student} nameLocked={area.nameLocked} emailHint={editing ? t.emailBelow : undefined} submitLabel={t.saveProfile} onSave={saveProfile} />
-          {editing && <Button variant="secondary" className="w-fit" onClick={() => setEditing(false)}>{t.cancel}</Button>}
-        </Panel>
-      )}
+      {!coursesFirst && profile}
       {editing && <EmailChange onChanged={() => finishEditing(t.emailChanged)} />}
       {area.approved && area.courses.length === 0 && <EmptyState title={t.noCourses} description={t.noCoursesText} />}
       {area.courses.map((item) => <CourseCard key={item.id} item={item} />)}
+      {coursesFirst && profile}
+      {/* Until the details are saved, the choice is in their form. */}
+      {(area.complete || area.news) && <NewsChoice checked={area.news} onChange={changeNews} />}
     </PageTemplate>
   );
 }

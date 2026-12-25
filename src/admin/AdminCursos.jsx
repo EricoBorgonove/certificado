@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { useAdminAuth } from "./useAdminAuth";
 import { Button, EmptyState, Notice, PageTemplate, Panel } from "@borgonove/ui";
 import CourseForm from "./CourseForm";
+import SelfPacedForm from "./SelfPacedForm";
 import { formatPeriod, useTitle } from "../text";
 import { useCertificatesApi } from "./useCertificatesApi";
 
@@ -12,7 +13,7 @@ export default function AdminCursos() {
   const { signOut } = useAdminAuth();
   const [courses, setCourses] = useState(null);
   const [error, setError] = useState("");
-  const [creating, setCreating] = useState(false);
+  const [creating, setCreating] = useState("");
   useTitle("Cursos e certificados");
 
   useEffect(() => {
@@ -33,24 +34,31 @@ export default function AdminCursos() {
     return result;
   }
 
-  const newButton = <Button onClick={() => setCreating(true)}>Novo curso</Button>;
+  const newButtons = (
+    <>
+      <Button onClick={() => setCreating("dated")}>Novo curso</Button>
+      <Button onClick={() => setCreating("free")}>Novo curso livre</Button>
+    </>
+  );
 
   return (
     <PageTemplate
       eyebrow="Área administrativa"
       title="Cursos e certificados"
       description="Cadastre o curso, matricule os alunos, faça a chamada e emita os certificados."
-      actions={<>{!creating && courses?.length > 0 && newButton}<Button to="/admin/alunos" variant="secondary">Alunos</Button><Button variant="secondary" onClick={signOut}>Sair</Button></>}
+      actions={<>{!creating && courses?.length > 0 && newButtons}<Button to="/admin/alunos" variant="secondary">Alunos</Button><Button variant="secondary" onClick={signOut}>Sair</Button></>}
     >
       {error && <Notice tone="error">{error}</Notice>}
       {creating && (
-        <Panel title="Novo curso">
-          <CourseForm onSave={create} submitLabel="Criar curso" />
+        <Panel title={creating === "free" ? "Novo curso livre" : "Novo curso"}>
+          {creating === "free" && <p className="ui-muted">Sem data, chamada e certificado: o aluno se inscreve e já abre o texto e os materiais.</p>}
+          {creating === "free" ? <SelfPacedForm onSave={create} submitLabel="Criar curso" /> : <CourseForm onSave={create} submitLabel="Criar curso" />}
+          <Button variant="secondary" className="w-fit" onClick={() => setCreating("")}>Cancelar</Button>
         </Panel>
       )}
       {courses === null && <p role="status">Carregando os cursos…</p>}
       {courses?.length === 0 && !error && !creating && (
-        <EmptyState title="Nenhum curso cadastrado" description="Crie o primeiro curso para emitir os certificados." action={newButton} />
+        <EmptyState title="Nenhum curso cadastrado" description="Crie o primeiro curso, com data e certificado ou livre, só com texto e materiais." action={<div className="ui-actions">{newButtons}</div>} />
       )}
       {courses?.length > 0 && (
         <ul className="grid gap-4">
@@ -59,7 +67,9 @@ export default function AdminCursos() {
               <Link className="ui-card" to={`/admin/cursos/${course.id}`}>
                 <h2>{course.name}</h2>
                 <p className="ui-muted">
-                  {formatPeriod(course.event_date, course.end_date)}, {course.place}. {Number(course.participants)} alunos, {Number(course.issued)} certificados emitidos.
+                  {course.self_paced
+                    ? `Curso livre. ${Number(course.participants)} alunos.`
+                    : `${formatPeriod(course.event_date, course.end_date)}, ${course.place}. ${Number(course.participants)} alunos, ${Number(course.issued)} certificados emitidos.`}
                 </p>
               </Link>
             </li>

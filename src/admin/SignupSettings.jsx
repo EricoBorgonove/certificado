@@ -11,6 +11,7 @@ const FIELDS = [
 
 /** Opens and closes the public sign-up page of the course. */
 export default function SignupSettings({ course, days, started, publicUrl, busy, run, setNotice }) {
+  const selfPaced = Boolean(course.self_paced);
   const [form, setForm] = useState(() => ({
     signup_open: Boolean(course.signup_open),
     ...Object.fromEntries(FIELDS.map(({ key }) => [key, course[key]])),
@@ -33,7 +34,7 @@ export default function SignupSettings({ course, days, started, publicUrl, busy,
   async function save(event) {
     event.preventDefault();
     await run(`cursos/${course.id}/inscricao`, { method: "PUT", body: form }, (data) => {
-      if (!data.course.signup_open) return "Dados salvos. As inscrições estão fechadas.";
+      if (!data.course.signup_open) return selfPaced ? "Inscrições fechadas. Quem já está no curso continua com acesso." : "Dados salvos. As inscrições estão fechadas.";
       return started ? "Dados salvos. A inscrição continua fechada, porque o primeiro dia do curso já passou." : "Inscrições abertas. O link já pode ser divulgado.";
     });
   }
@@ -49,13 +50,17 @@ export default function SignupSettings({ course, days, started, publicUrl, busy,
 
   return (
     <Panel title="Página de inscrição">
-      <p className="ui-muted">Quem se inscreve confirma o e-mail e entra no curso como pré-matriculado. Quando ele pagar, mude a situação para Matriculado; isso também aprova o cadastro. A página usa ainda o nome, a data, o conteúdo e quem assina, dos dados do curso, e fecha sozinha depois da data.</p>
+      <p className="ui-muted">
+        {selfPaced
+          ? "Quem se inscreve confirma o e-mail e entra na hora, já com acesso ao texto e aos materiais. O cadastro fica aprovado sozinho."
+          : "Quem se inscreve confirma o e-mail e entra no curso como pré-matriculado. Quando ele pagar, mude a situação para Matriculado; isso também aprova o cadastro. A página usa ainda o nome, a data, o conteúdo e quem assina, dos dados do curso, e fecha sozinha depois da data."}
+      </p>
       <form className="grid gap-5" onSubmit={save}>
-        <div className="grid items-start gap-5 sm:grid-cols-2">
+        {!selfPaced && <div className="grid items-start gap-5 sm:grid-cols-2">
           {FIELDS.map(({ key, ...props }) => (
             <Field key={key} value={form[key]} onChange={(event) => setForm((current) => ({ ...current, [key]: event.target.value }))} {...props} />
           ))}
-        </div>
+        </div>}
         <label className="flex cursor-pointer items-center gap-3">
           <input type="checkbox" className="h-5 w-5" checked={form.signup_open} onChange={(event) => setForm((current) => ({ ...current, signup_open: event.target.checked }))} />
           Inscrições abertas
@@ -70,12 +75,12 @@ export default function SignupSettings({ course, days, started, publicUrl, busy,
           )}
         </div>
       </form>
-      <div className="ui-actions border-t border-slate-700 pt-5">
+      {!selfPaced && <div className="ui-actions border-t border-slate-700 pt-5">
         <Button variant="secondary" disabled={busy} onClick={toggleHome}>{hidden ? "Mostrar na página inicial" : "Ocultar da página inicial"}</Button>
         <p className="ui-muted">
           {homeStatus}
         </p>
-      </div>
+      </div>}
     </Panel>
   );
 }

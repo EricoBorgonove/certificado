@@ -42,6 +42,18 @@ export default function AdminAlunos() {
   const students = (data?.students ?? []).filter((student) => plain(`${student.name} ${student.email ?? ""}`).includes(plain(search.trim())));
   const waiting = (data?.students ?? []).filter((student) => student.approval === "waiting" && student.has_password).length;
 
+  // Only who confirmed the e-mail and chose to receive news.
+  const newsEmails = (data?.students ?? []).filter((student) => student.news && student.email).map((student) => student.email);
+
+  async function copyNewsEmails() {
+    try {
+      await navigator.clipboard.writeText(newsEmails.join(", "));
+      setNotice({ text: `${newsEmails.length === 1 ? "1 e-mail copiado" : `${newsEmails.length} e-mails copiados`}. Na mensagem, cole em Cco (cópia oculta).` });
+    } catch {
+      setNotice({ tone: "error", text: "O navegador não deixou copiar. Tente de novo." });
+    }
+  }
+
   return (
     <PageTemplate
       breadcrumbs={[{ label: "Cursos", to: "/admin" }, { label: "Alunos" }]}
@@ -58,6 +70,10 @@ export default function AdminAlunos() {
         <Panel>
           <Field label="Procurar por nome ou e-mail" type="search" value={search} onChange={(event) => setSearch(event.target.value)} />
           <p className="ui-muted">O convite leva um código para o aluno criar a senha e completar os dados. Quem se cadastra sozinho aparece aqui para a sua aprovação.</p>
+          <div className="ui-actions">
+            <Button variant="secondary" disabled={newsEmails.length === 0} onClick={copyNewsEmails}>Copiar e-mails para divulgação</Button>
+            <p className="ui-muted">{newsEmails.length === 0 ? "Nenhum aluno aceitou receber novidades ainda." : `${newsEmails.length === 1 ? "1 aluno aceitou" : `${newsEmails.length} alunos aceitaram`} receber novidades por e-mail.`}</p>
+          </div>
           <TableContainer>
             <Table className="text-left text-sm">
               <thead>
@@ -87,6 +103,7 @@ export default function AdminAlunos() {
                       {student.approval === "waiting" && <Badge>Aguarda aprovação</Badge>}
                       <span className="block">{student.has_password ? "E-mail validado" : "E-mail não validado"}</span>
                       <span className="ui-muted block">{student.complete ? "Dados completos" : "Dados incompletos"}</span>
+                      {student.news && <span className="ui-muted block">Aceita novidades</span>}
                     </td>
                     <td className="p-3">
                       <div className="flex gap-4 whitespace-nowrap">
