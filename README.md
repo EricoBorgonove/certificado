@@ -20,7 +20,8 @@ npm test
 3. **Environment**: `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` e `DB_PASSWORD` iguais aos do site.
    Para enviar por e-mail: `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`,
    `MAIL_FROM` e `MAIL_TO`, como no site. Para a verificação da Cloudflare (Turnstile) no login e no cadastro:
-   `TURNSTILE_SECRET`, também a do site. Opcional: `LINKEDIN_ORGANIZATION_ID`.
+   `TURNSTILE_SECRET`, também a do site. Opcionais: `LINKEDIN_ORGANIZATION_ID` e
+   `NOTIFY_TO`, o endereço que recebe o aviso de nova inscrição (sem ela, vai para `MAIL_TO`).
 4. **Domains**: `certificados.borgonove.com`, porta `3000`, HTTPS ligado.
 
 As tabelas `cert_*` são criadas quando a aplicação inicia. `admin_users` e `admin_sessions` são
@@ -42,6 +43,7 @@ painel; com o e-mail e a senha do aluno, a área dele. As permissões são separ
    - **Página de inscrição** (`/inscricao/1`, com o número do curso): preencha horário, endereço e preço no painel do
      curso e marque **Inscrições abertas**. Quem se inscreve confirma o e-mail e entra como pré-matriculado.
      Mudar para Matriculado também aprova o cadastro. Ela fecha sozinha depois da data do curso.
+     Cada nova inscrição manda um e-mail para você, com os dados do aluno e o link do curso no painel.
    - **Página inicial do site**: o curso com horário, endereço e preço preenchidos aparece lá até a data dele, mesmo com
      as inscrições fechadas. **Ocultar da página inicial**, no mesmo bloco, tira o curso de lá. O site lê `GET /api/cursos`.
    - **Curso livre** (**Novo curso livre**): sem data, chamada e certificado. Quem se inscreve confirma o e-mail e entra

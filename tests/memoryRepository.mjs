@@ -87,8 +87,9 @@ export function createMemoryCertificates() {
       participants.push({ id: nextId++, course_id: courseId, student_id: studentId, status, code: null, issued_at: null, revoked_at: null, emailed_at: null });
     },
     async selfEnroll(courseId, studentId) {
-      if (participants.some((item) => item.course_id === courseId && item.student_id === studentId)) return;
+      if (participants.some((item) => item.course_id === courseId && item.student_id === studentId)) return false;
       await this.insertParticipant(courseId, studentId, courses.find((item) => item.id === courseId).self_paced ? "enrolled" : "pending");
+      return true;
     },
     async setStatus(id, status) {
       participant(id).status = status;

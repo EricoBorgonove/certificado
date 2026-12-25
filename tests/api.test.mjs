@@ -178,7 +178,7 @@ describe("API", () => {
     };
     app = await buildCertificatesApp({
       mailer,
-      mail: { from: "contato@borgonove.com", replyTo: "contato@borgonove.com" },
+      mail: { from: "contato@borgonove.com", replyTo: "contato@borgonove.com", notifyTo: "painel@borgonove.com" },
       authRepository,
       repository: createMemoryCertificates(),
       logger: false,
@@ -617,6 +617,36 @@ describe("API", () => {
     const code = mailer.sent.at(-1).text.match(/Código: (\S+)/)[1];
     return { cookie: cookieOf(await student("POST", "/senha", { code, password: "senha-do-aluno" })) };
   }
+
+  test("nova inscrição: avisa por e-mail uma vez, e a falha do aviso não atrapalha o aluno", async () => {
+    const { course } = await courseWith(["Ana Souza"]);
+    await call("PUT", `cursos/${course.id}/inscricao`, SIGNUP);
+    const notices = () => mailer.sent.filter((message) => message.to === "painel@borgonove.com");
+    const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+    // Only the confirmed e-mail counts: asking for the code tells nothing.
+    await student("POST", "/cadastro/novo", { name: "Bia Reis", email: "bia@exemplo.com", courseId: course.id });
+    await settle();
+    assert.equal(notices().length, 0);
+    const bia = await signUp(course.id, "Bia Reis", "bia@exemplo.com");
+    await settle();
+    assert.equal(notices().length, 1);
+    assert.equal(notices()[0].subject, `Nova inscrição: Bia Reis em ${COURSE.name}`);
+    assert.ok(notices()[0].text.includes(`https://certificados.borgonove.com/admin/cursos/${course.id}`));
+
+    // Who is already in the course does not enter again.
+    await student("POST", "/inscricao", { courseId: course.id }, bia);
+    await settle();
+    assert.equal(notices().length, 1);
+
+    // Logged in, in another course, with the mail server down.
+    const { course: free } = (await call("POST", "cursos", { self_paced: true, name: "Python livre" })).json();
+    await call("PUT", `cursos/${free.id}/inscricao`, { signup_open: true });
+    mailer.failure = new Error("recusado");
+    assert.deepEqual((await student("POST", "/inscricao", { courseId: free.id }, bia)).json(), { ok: true });
+    await settle();
+    assert.equal((await student("GET", "", undefined, bia)).json().courses.length, 2);
+  });
 
   test("curso livre: só nome e resumo, inscrição sem data e acesso na hora, sem chamada nem certificado", async () => {
     assert.equal((await call("POST", "cursos", { self_paced: true, name: " " })).json().field, "name");
