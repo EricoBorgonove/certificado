@@ -13,6 +13,7 @@ import { createStudentSessions, registerStudentPassword } from "./studentAuth.js
 import { COURSE_TEXT_MAX, MATERIAL_MAX_BYTES } from "../shared/materials.js";
 import { formatHours, hasTimes } from "../shared/schedule.js";
 import { isProfileComplete, PROFILE_FIELDS } from "../shared/profile.js";
+import { createTurnstileVerifier } from "./turnstile.js";
 import { buildApprovalEmail, buildCertificateEmail, escapeHtml } from "./email.js";
 import { moveId, normalizeFile, normalizeLink, normalizeText, normalizeTitle, sendMaterial } from "./materials.js";
 import { normalizeProfile } from "./profile.js";
@@ -74,6 +75,9 @@ export async function buildCertificatesApp({
   // Nodemailer transport, or null while SMTP is not configured.
   mailer = null,
   mail = {},
+  // Cloudflare Turnstile, in the login and in the sign-up. Off without the secret.
+  turnstileSecret = "",
+  fetchImpl = globalThis.fetch,
   production = false,
   allowedOrigins = [],
   trustProxy = "loopback,linklocal,uniquelocal",
@@ -101,6 +105,12 @@ export async function buildCertificatesApp({
   const validationUrl = (code) => `${publicUrl}/c/${code}`;
   const logError = (request, error, message) =>
     request.log.error({ err: { name: error?.name, code: error?.code, message: String(error?.message).slice(0, 300) } }, message);
+
+  const verifyHuman = createTurnstileVerifier({ secret: turnstileSecret, fetchImpl, logError: (error, message) => logError(app, error, message) });
+  /** Refuses the request when Cloudflare does not confirm it came from a person. */
+  async function requireHuman(request) {
+    if (!(await verifyHuman(request.body?.turnstileToken, request.ip))) throw new CertificateError("CAPTCHA_INVALIDO", 403);
+  }
 
   app.setErrorHandler((error, request, reply) => {
     if (error instanceof CertificateError) return fail(reply, error.status, error.code, error.field);
@@ -237,6 +247,7 @@ export async function buildCertificatesApp({
       repository: authRepository,
       findStudentByEmail: (email) => repository.findStudentByEmail(email),
       students,
+      requireHuman,
       production,
       allowedOrigins,
       now,
@@ -251,6 +262,7 @@ export async function buildCertificatesApp({
       mail,
       allowedOrigins,
       now,
+      requireHuman,
       findOpenCourse,
       enter,
       logError,

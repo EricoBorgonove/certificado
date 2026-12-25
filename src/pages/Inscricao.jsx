@@ -3,6 +3,7 @@ import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { Button, Field, Notice, PageTemplate, Panel, Toast } from "@borgonove/ui";
 import { formatHours, hasTimes } from "../../shared/schedule";
 import { studentApi } from "../studentApi";
+import Turnstile from "../Turnstile";
 import { formatFullDate, useText, useTitle, whatsappUrl } from "../text";
 
 /** Undefined while loading; `course` is null when the sign-up is closed. */
@@ -58,6 +59,7 @@ export default function Inscricao() {
   const [busy, setBusy] = useState(false);
   const { hash } = useLocation();
   const formRef = useRef(null);
+  const turnstileRef = useRef(null);
   const course = page?.course;
   useTitle(course?.name ?? t.enrollTitle);
 
@@ -97,7 +99,7 @@ export default function Inscricao() {
     setBusy(true);
     const result = page.student
       ? await studentApi("/inscricao", { courseId: course.id })
-      : await studentApi("/cadastro/novo", { name, email, courseId: course.id });
+      : await studentApi("/cadastro/novo", { name, email, courseId: course.id, turnstileToken: await turnstileRef.current.getToken() });
     setBusy(false);
     if (!result.ok) setError(result.field === "name" ? t.nameRequired : (t.loginErrors[result.error] ?? t.errorText));
     else if (page.student) navigate("/aluno");
@@ -118,6 +120,7 @@ export default function Inscricao() {
                 <p className="ui-muted">{course.selfPaced ? t.selfPacedSteps : t.enrollSteps}</p>
                 <Field label={t.fullName} hint={course.selfPaced ? undefined : t.fullNameHint} value={name} onChange={(event) => setName(event.target.value)} autoComplete="name" maxLength={120} />
                 <Field label={t.email} type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" maxLength={254} />
+                <Turnstile ref={turnstileRef} />
               </>
             )}
             {page.student && !page.enrolled && <p className="ui-muted">{t.enrollAs(page.student.name, page.student.email)}</p>}

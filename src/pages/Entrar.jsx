@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Button, Field, PageTemplate, Panel, Toast } from "@borgonove/ui";
 import { useAdminAuth } from "../admin/useAdminAuth";
 import { studentApi } from "../studentApi";
+import Turnstile from "../Turnstile";
 import { useText, useTitle } from "../text";
 
 /** One login: the admin goes to the panel and the student to their area. */
@@ -16,6 +17,7 @@ export default function Entrar() {
   const [asking, setAsking] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const turnstileRef = useRef(null);
   useTitle(t.studentTitle);
   // Back to the sign-up page of a course, when the login came from there.
   const studentPage = location.state?.studentPage || "/aluno";
@@ -39,7 +41,7 @@ export default function Entrar() {
   async function enter(event) {
     event.preventDefault();
     setBusy(true);
-    const result = await signIn(login, password);
+    const result = await signIn(login, password, await turnstileRef.current.getToken());
     setBusy(false);
     if (!result.ok) setError(t.loginErrors[result.error] ?? t.errorText);
     else if (result.role === "student") navigate(studentPage, { replace: true });
@@ -48,7 +50,7 @@ export default function Entrar() {
   async function askCode(event) {
     event.preventDefault();
     setBusy(true);
-    const result = await studentApi("/senha/pedir", { email: login });
+    const result = await studentApi("/senha/pedir", { email: login, turnstileToken: await turnstileRef.current.getToken() });
     setBusy(false);
     setError(result.ok ? "" : (t.loginErrors[result.error] ?? t.errorText));
     if (result.ok) navigate("/senha", { state: { sentTo: login.trim() } });
@@ -83,6 +85,7 @@ export default function Entrar() {
             autoComplete="current-password"
           />
         )}
+        <Turnstile ref={turnstileRef} />
         <div className="ui-actions">
           <Button type="submit" disabled={busy}>{asking ? t.askCode : t.enter}</Button>
           <Button variant="secondary" disabled={busy} onClick={() => show(!asking)}>{asking ? t.backToLogin : t.firstAccess}</Button>

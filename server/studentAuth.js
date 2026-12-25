@@ -59,6 +59,8 @@ export function registerStudentPassword(app, options) {
     requestIpLimit = { limit: 150, windowMs: WINDOW_MS },
     signupIpLimit = { limit: 100, windowMs: WINDOW_MS },
     requestEmailLimit = { limit: 4, windowMs: WINDOW_MS },
+    // Throws when the request did not come from a person (turnstile.js).
+    requireHuman,
     // Resolves to the course, or null when its sign-up is closed.
     findOpenCourse,
     // Enters the student in the course.
@@ -90,6 +92,7 @@ export function registerStudentPassword(app, options) {
     if (!mailer) throw new CertificateError("EMAIL_DESLIGADO", 503);
     const email = normalizeEmail(request.body?.email);
     if (!email) throw new CertificateError("CAMPO_OBRIGATORIO", 400, "email");
+    await requireHuman(request);
     if (!requestsByIp.hit(request.ip) || !requestsByEmail.hit(email)) throw new CertificateError("MUITAS_TENTATIVAS", 429);
     // Same answer for an unknown e-mail, and without waiting for the mail
     // server: neither the text nor the time tells who is a student.
@@ -112,6 +115,7 @@ export function registerStudentPassword(app, options) {
     const wantsCourse = request.body?.courseId !== undefined;
     const course = wantsCourse ? await findOpenCourse(request.body.courseId) : null;
     if (wantsCourse && !course) throw new CertificateError("INSCRICAO_FECHADA", 409);
+    await requireHuman(request);
     if (!signupsByIp.hit(request.ip) || !requestsByEmail.hit(email)) throw new CertificateError("MUITAS_TENTATIVAS", 429);
     const chosen = { courseId: course?.id };
     // Whoever is already registered gets the code of the password instead.
