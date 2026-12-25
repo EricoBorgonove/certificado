@@ -1,6 +1,5 @@
 import fs from "node:fs";
 import { PROFILE_FIELDS } from "../shared/profile.js";
-import { toAnswer } from "./rules.js";
 
 const SCHEMA = new URL("./schema.sql", import.meta.url);
 
@@ -65,8 +64,6 @@ const COURSE_HOME_COLUMNS = {
 const TOKEN_COLUMNS = {
   // The course chosen on the sign-up page: whoever uses the code enters it.
   course_id: "INT UNSIGNED NULL",
-  // The answer about news on the sign-up form: it counts once the e-mail is confirmed.
-  news: "TINYINT(1) NULL",
   // Set on the codes that confirm a new e-mail: those never create a password.
   new_email: "VARCHAR(254) NULL",
 };
@@ -510,12 +507,11 @@ export function createCertificateRepository(pool) {
       );
     },
 
-    async savePasswordToken({ tokenHash, studentId, courseId = null, news = null, newEmail = null, expiresAtMs }) {
-      await rows("INSERT INTO cert_password_tokens (token_hash, student_id, course_id, news, new_email, expires_at_ms) VALUES (?, ?, ?, ?, ?, ?)", [
+    async savePasswordToken({ tokenHash, studentId, courseId = null, newEmail = null, expiresAtMs }) {
+      await rows("INSERT INTO cert_password_tokens (token_hash, student_id, course_id, new_email, expires_at_ms) VALUES (?, ?, ?, ?, ?)", [
         tokenHash,
         studentId,
         courseId,
-        news,
         newEmail,
         expiresAtMs,
       ]);
@@ -532,15 +528,21 @@ export function createCertificateRepository(pool) {
       return result.affectedRows > 0 ? token.new_email : null;
     },
 
-    /** Uses up the link: only the request that deletes it gets the student and what was chosen on the sign-up form. */
+    /** Who the code belongs to, without using it up, or null. */
+    async findPasswordTokenStudent(tokenHash, nowMs) {
+      const [token] = await rows("SELECT student_id FROM cert_password_tokens WHERE token_hash = ? AND new_email IS NULL AND expires_at_ms > ?", [tokenHash, nowMs]);
+      return token ? this.findStudent(token.student_id) : null;
+    },
+
+    /** Uses up the link: only the request that deletes it gets the student and the course, if any. */
     async takePasswordToken(tokenHash, nowMs) {
-      const [token] = await rows("SELECT student_id, course_id, news FROM cert_password_tokens WHERE token_hash = ? AND new_email IS NULL AND expires_at_ms > ?", [
+      const [token] = await rows("SELECT student_id, course_id FROM cert_password_tokens WHERE token_hash = ? AND new_email IS NULL AND expires_at_ms > ?", [
         tokenHash,
         nowMs,
       ]);
       if (!token) return null;
       const result = await rows("DELETE FROM cert_password_tokens WHERE token_hash = ?", [tokenHash]);
-      return result.affectedRows > 0 ? { studentId: token.student_id, courseId: token.course_id, news: toAnswer(token.news) } : null;
+      return result.affectedRows > 0 ? { studentId: token.student_id, courseId: token.course_id } : null;
     },
 
     async createStudentSession({ idHash, studentId, expiresAtMs }) {
