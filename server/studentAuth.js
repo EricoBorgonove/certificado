@@ -83,6 +83,8 @@ export function registerStudentPassword(app, options) {
     const url = newEmail ? `${publicUrl}/aluno` : `${publicUrl}/senha#${code}`;
     await mailer.sendMail(buildAccessEmail({ kind, name: student.name, email: newEmail ?? student.email, code, url, validity, ...mail }));
   }
+  /** Until the e-mail is confirmed, the name was typed by anyone: the message must not repeat it. */
+  const codeKind = (student) => (student.approval === "waiting" && !student.password_hash ? "signup" : "password");
   const ONE_HOUR = { validity: "1 hora", validityMs: HOUR_MS };
   const ONE_WEEK = { validity: "7 dias", validityMs: 7 * 24 * HOUR_MS };
 
@@ -100,7 +102,7 @@ export function registerStudentPassword(app, options) {
     // server: neither the text nor the time tells who is a student.
     const student = await repository.findStudentByEmail(email);
     if (student) {
-      sendCode(student, "password", ONE_HOUR).catch((error) => logError(request, error, "Falha ao enviar o código de senha do aluno"));
+      sendCode(student, codeKind(student), ONE_HOUR).catch((error) => logError(request, error, "Falha ao enviar o código de senha do aluno"));
     }
     return { ok: true };
   });
@@ -126,7 +128,7 @@ export function registerStudentPassword(app, options) {
     // Whoever is already registered gets the code of the password instead.
     const known = await repository.findStudentByEmail(email);
     const send = async () => {
-      if (known) return sendCode(known, "password", ONE_HOUR, chosen);
+      if (known) return sendCode(known, codeKind(known), ONE_HOUR, chosen);
       const id = await repository.insertStudent({ name, email, approval: "waiting" });
       return sendCode({ id, name, email }, "signup", ONE_HOUR, chosen);
     };

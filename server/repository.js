@@ -567,7 +567,7 @@ export function createCertificateRepository(pool) {
 
     /** Includes the password hash: for the login. */
     async findStudentByEmail(email) {
-      const [student] = await rows("SELECT id, name, email, password_hash FROM cert_students WHERE email = ?", [email]);
+      const [student] = await rows("SELECT id, name, email, password_hash, approval FROM cert_students WHERE email = ?", [email]);
       return student ?? null;
     },
 
