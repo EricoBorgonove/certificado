@@ -172,7 +172,7 @@ export default function AdminCurso() {
     >
       <Toast notice={notice} onClose={() => setNotice(null)} />
 
-      <SignupSettings key={`signup-${course.id}`} course={course} days={days} publicUrl={publicUrl} busy={busy} run={run} setNotice={setNotice} />
+      <SignupSettings key={`signup-${course.id}`} course={course} days={days} started={details.started} publicUrl={publicUrl} busy={busy} run={run} setNotice={setNotice} />
 
       <Panel title="Alunos do curso">
         <div className="ui-field max-w-xs">

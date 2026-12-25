@@ -556,6 +556,9 @@ describe("API", () => {
     assert.deepEqual((await home()).map((item) => item.id), [course.id]);
     assert.equal((await app.inject(`/api/inscricao/${next.id}`)).statusCode, 200);
     await hide(false);
+    assert.equal((await call("GET", `cursos/${course.id}`)).json().started, false);
+    const past = { ...COURSE, days: [{ date: "2027-01-07", start: "08:00", end: "12:00" }] };
+    assert.equal((await call("POST", "cursos", past)).json().started, true);
     clock += 24 * 60 * 60 * 1000;
     assert.deepEqual((await home()).map((item) => item.id), [next.id]);
   });

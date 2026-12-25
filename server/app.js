@@ -399,6 +399,8 @@ export async function buildCertificatesApp({
         return {
           ok: true,
           course: { ...course, has_signature: Boolean(signature) },
+          // The sign-up closes and the course leaves the home page of the site.
+          started: course.event_date < dbNow().slice(0, 10),
           participants: await repository.listParticipants(id),
           days: await repository.listCourseDays(id),
           classes: classesFrom(await repository.listAttendance(id)),
