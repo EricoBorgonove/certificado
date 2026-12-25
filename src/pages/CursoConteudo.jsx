@@ -42,6 +42,7 @@ export default function CursoConteudo() {
 
   if (!content) return <PageTemplate><p role="status">{t.loadingArea}</p></PageTemplate>;
   if (content.error === "NAO_AUTENTICADO") return <Navigate to="/entrar" replace state={{ studentPage: `/aluno/cursos/${id}` }} />;
+  if (content.error === "CADASTRO_INCOMPLETO") return <Navigate to="/aluno" replace />;
 
   const back = <Button to="/aluno" variant="secondary">{t.backToArea}</Button>;
   if (!content.ok) {

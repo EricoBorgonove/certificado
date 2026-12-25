@@ -25,6 +25,7 @@ export default function CursoTexto() {
   if (!page) return <PageTemplate><p role="status">{t.loadingArea}</p></PageTemplate>;
   const { content, text } = page;
   if (text.error === "NAO_AUTENTICADO") return <Navigate to="/entrar" replace state={{ studentPage: `/aluno/cursos/${id}/textos/${textId}` }} />;
+  if (text.error === "CADASTRO_INCOMPLETO") return <Navigate to="/aluno" replace />;
 
   const back = <Button to={`/aluno/cursos/${id}`} variant="secondary">{t.backToContent}</Button>;
   if (!text.ok || !content.ok) {

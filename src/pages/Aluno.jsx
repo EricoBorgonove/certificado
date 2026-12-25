@@ -40,18 +40,20 @@ function Attendance({ item }) {
   );
 }
 
-function CourseCard({ item }) {
+/** `complete`: the student's record, which a self-paced course asks for before the content. */
+function CourseCard({ item, complete }) {
   const { t, language } = useText();
   const inClass = item.status === "enrolled" || item.status === "finished";
   const content = item.hasContent
     ? <Button to={`/aluno/cursos/${item.courseId}`} className="w-fit">{t.openContent}</Button>
     : inClass && <p className="ui-muted">{t.noMaterials}</p>;
   if (item.selfPaced) {
+    const locked = item.hasContent && !complete;
     return (
       <Panel>
         <Badge tone={inClass ? "success" : "neutral"}>{t.status[item.status]}</Badge>
         <h2 className="text-xl font-bold">{item.course}</h2>
-        {content}
+        {locked ? <p className="ui-muted">{t.completeToOpen}</p> : content}
       </Panel>
     );
   }
@@ -134,8 +136,6 @@ export default function Aluno() {
   }
   if (!area.authenticated) return <Navigate to="/entrar" replace />;
 
-  // Who came only for the materials finds them first; the other details can wait.
-  const coursesFirst = !editing && area.courses.length > 0 && area.courses.every((item) => item.selfPaced);
   const profile = (!area.complete || editing) && (
     <Panel title={area.complete ? t.myData : t.completeTitle}>
       {!area.complete && <p className="ui-muted">{t.completeText}</p>}
@@ -159,11 +159,10 @@ export default function Aluno() {
       <Toast notice={notice} onClose={() => setNotice(null)} />
       {/* Who signed up for a course reads about the payment there. */}
       {area.complete && !area.approved && area.courses.length === 0 && <Notice>{t.waitingApproval}</Notice>}
-      {!coursesFirst && profile}
+      {profile}
       {editing && <EmailChange onChanged={() => finishEditing(t.emailChanged)} />}
       {area.approved && area.courses.length === 0 && <EmptyState title={t.noCourses} description={t.noCoursesText} />}
-      {area.courses.map((item) => <CourseCard key={item.id} item={item} />)}
-      {coursesFirst && profile}
+      {area.courses.map((item) => <CourseCard key={item.id} item={item} complete={area.complete} />)}
     </PageTemplate>
   );
 }
