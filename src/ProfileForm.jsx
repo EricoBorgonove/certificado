@@ -1,17 +1,19 @@
-import { useId, useState } from "react";
-import { AppLink, Button, Field, Toast } from "@borgonove/ui";
+import { useState } from "react";
+import { Button, Field, Toast } from "@borgonove/ui";
 import { formatValue, PROFILE_FIELDS } from "../shared/profile";
+import ConsentCheckbox from "./ConsentCheckbox";
 import NewsQuestion from "./NewsQuestion";
+import NewsSetting from "./NewsSetting";
 import { useText } from "./text";
 
 /**
  * Personal data, for the student and for the admin. `onSave(values)` resolves
  * to { ok, error, field }. The admin also edits the e-mail and may leave
  * fields empty; the student agrees to the use of the data the first time.
+ * `hideNews`: the page shows the answer about the news somewhere else.
  */
-export default function ProfileForm({ student = {}, forAdmin = false, nameLocked = false, emailHint, submitLabel, onSave }) {
+export default function ProfileForm({ student = {}, forAdmin = false, nameLocked = false, hideNews = false, emailHint, submitLabel, onSave }) {
   const { t, language } = useText();
-  const consentId = useId();
   const [values, setValues] = useState(() => ({
     name: student.name ?? "",
     email: student.email ?? "",
@@ -68,23 +70,10 @@ export default function ProfileForm({ student = {}, forAdmin = false, nameLocked
           />
         ))}
       </div>
-      {!forAdmin && !student.accepted_at && (
-        <div className="flex items-start gap-3">
-          <input id={consentId} name="accepted" type="checkbox" className="mt-1 h-5 w-5 shrink-0" checked={accepted} onChange={(event) => setAccepted(event.target.checked)} />
-          <label htmlFor={consentId} className="leading-relaxed">
-            {t.consent}{" "}
-            <AppLink to="/aviso-de-privacidade" target="_blank" rel="noreferrer" className="underline">{t.privacyNotice}</AppLink>.
-          </label>
-        </div>
-      )}
-      {!forAdmin && (!student.accepted_at && student.news === null
+      {!forAdmin && !student.accepted_at && <ConsentCheckbox checked={accepted} onChange={setAccepted} />}
+      {!forAdmin && !hideNews && (!student.accepted_at && student.news === null
         ? <NewsQuestion value={news} onChange={setNews} />
-        : (
-          <label className="ui-muted flex cursor-pointer items-start gap-3 leading-relaxed">
-            <input type="checkbox" className="mt-1 h-5 w-5 shrink-0" checked={news ?? Boolean(student.news)} onChange={(event) => setNews(event.target.checked)} />
-            {t.newsSetting}
-          </label>
-        ))}
+        : <NewsSetting checked={news ?? Boolean(student.news)} onChange={setNews} />)}
       <Button type="submit" className="w-fit" disabled={saving}>{submitLabel}</Button>
     </form>
   );

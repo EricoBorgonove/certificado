@@ -46,8 +46,8 @@ painel; com o e-mail e a senha do aluno, a área dele. As permissões são separ
      Cada nova inscrição manda um e-mail para você, com os dados do aluno e o link do curso no painel.
    - **Página inicial do site**: o curso com horário, endereço e preço preenchidos aparece lá até a data dele, mesmo com
      as inscrições fechadas. **Ocultar da página inicial**, no mesmo bloco, tira o curso de lá. O site lê `GET /api/cursos`.
-   - **Curso livre** (**Novo curso livre**): sem data, chamada e certificado. Quem se inscreve confirma o e-mail e entra
-     direto como matriculado, com o cadastro aprovado. O tipo é escolhido na criação e não muda depois.
+   - **Curso livre** (**Novo curso livre**): sem data, chamada e certificado. Quem se inscreve informa só nome e e-mail,
+     autoriza o uso dos dados, responde se quer novidades, confirma o e-mail e entra direto como matriculado, com o cadastro aprovado. O tipo é escolhido na criação e não muda depois.
    - **QR Code da inscrição**, no topo da página do curso: abre o código na tela, para a turma apontar o celular, e baixa a
      imagem. Ele leva ao formulário de inscrição, que precisa estar aberto.
 3. **Situação** da matrícula: Pré-matriculado (ainda não pagou), Matriculado, Finalizado ou Cancelado.
@@ -70,7 +70,7 @@ painel; com o e-mail e a senha do aluno, a área dele. As permissões são separ
   troca, entra com a mesma senha; se você troca, ele cria a senha de novo.
 - **Arquivos**: ficam no banco, sem volume no Dokploy, e entram no backup dele. Os tipos aceitos e o limite estão em
   `shared/materials.js`.
-- **Divulgação**: ao completar o cadastro, abaixo da autorização de uso dos dados, o aluno responde se quer receber novidades e ofertas (nada vem marcado), e muda a resposta quando quiser em **Meus dados**. Em **Alunos**,
+- **Divulgação**: ao completar o cadastro, ou na inscrição do curso livre, abaixo da autorização de uso dos dados, o aluno responde se quer receber novidades e ofertas (nada vem marcado), e muda a resposta quando quiser em **Meus dados** ou, sem o cadastro completo, em **Novidades por e-mail**. Em **Alunos**,
   **Copiar e-mails para divulgação** traz só quem aceitou e confirmou o e-mail.
 - **Campos do cadastro**: a lista e os obrigatórios ficam em `shared/profile.js`.
 - **Privacidade**: o banco guarda os dados pessoais do aluno, que só aparecem para ele e no painel. A página pública mostra o que está no
