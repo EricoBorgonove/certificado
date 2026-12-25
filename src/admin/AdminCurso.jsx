@@ -2,8 +2,6 @@ import { useEffect, useId, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { Button, Dialog, Field, Notice, PageTemplate, Panel, Select, Table, TableContainer, Textarea, Toast } from "@borgonove/ui";
 import CourseForm from "./CourseForm";
-import CourseText from "./CourseText";
-import Materials from "./Materials";
 import RollCall from "./RollCall";
 import SelfPacedForm from "./SelfPacedForm";
 import SignupQrCode from "./SignupQrCode";
@@ -68,7 +66,7 @@ export default function AdminCurso() {
     );
   }
 
-  const { course, participants, days, classes, materials, text, publicUrl, emailEnabled } = details;
+  const { course, participants, days, classes, content, publicUrl, emailEnabled } = details;
   const selfPaced = Boolean(course.self_paced);
   // Nobody waits for a payment or finishes a self-paced course.
   const newStatus = selfPaced ? "enrolled" : chosenStatus;
@@ -276,9 +274,14 @@ export default function AdminCurso() {
 
       {!selfPaced && <RollCall course={course} participants={participants} days={days} classes={classes} busy={busy} run={run} />}
 
-      <CourseText key={`text-${course.id}`} course={course} text={text} busy={busy} run={run} />
-
-      <Materials course={course} materials={materials} busy={busy} run={run} />
+      <Panel title="Conteúdo do curso">
+        <p className="ui-muted">
+          {content.sections === 0
+            ? "Monte o curso em seções, com textos, arquivos e links na ordem que você quiser."
+            : `${content.sections} ${content.sections === 1 ? "seção" : "seções"} com ${content.items} ${content.items === 1 ? "item" : "itens"}, entre textos, arquivos e links.`}
+        </p>
+        <Button to={`/admin/cursos/${course.id}/conteudo`} className="w-fit">{content.items === 0 ? "Montar conteúdo" : "Editar conteúdo"}</Button>
+      </Panel>
 
       {!selfPaced && <>
         <Panel title="Certificados">

@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import { Navigate } from "react-router-dom";
 import { Badge, Button, EmptyState, Notice, PageTemplate, Panel, Toast } from "@borgonove/ui";
 import EmailChange from "../EmailChange";
-import MaterialList from "../MaterialList";
 import NewsQuestion from "../NewsQuestion";
 import { formatHours } from "../../shared/schedule";
 import ProfileForm from "../ProfileForm";
@@ -20,54 +19,40 @@ function DayText({ day }) {
   );
 }
 
-function MaterialsSection({ item }) {
-  const { t } = useText();
-  return (
-    <section>
-      <h3 className="mb-2 font-semibold">{t.materials}</h3>
-      {item.materials.length === 0 && <p className="ui-muted">{t.noMaterials}</p>}
-      <MaterialList materials={item.materials} />
-    </section>
-  );
-}
-
-/** Materials and attendance: only who is enrolled or finished gets here. */
-function Classroom({ item }) {
+/** Attendance: only who is enrolled or finished gets here. */
+function Attendance({ item }) {
   const { t } = useText();
   // present is null while the day has no roll call.
   const classes = item.days.filter((day) => day.present !== null);
   const present = classes.filter((day) => day.present).length;
   return (
-    <div className="grid items-start gap-8 md:grid-cols-2">
-      <MaterialsSection item={item} />
-      <section>
-        <h3 className="mb-2 font-semibold">{t.attendance}</h3>
-        <p className={classes.length === 0 ? "ui-muted" : ""}>{classes.length === 0 ? t.noAttendance : t.attendanceSummary(present, classes.length)}</p>
-        <ul className="mt-2">
-          {item.days.map((day) => (
-            <li key={day.date} className="flex justify-between gap-4 border-t border-slate-700 py-2">
-              <DayText day={day} />
-              <span className={`whitespace-nowrap ${day.present ? "" : "ui-muted"}`}>{day.present === null ? t.noRollCall : day.present ? t.present : t.absent}</span>
-            </li>
-          ))}
-        </ul>
-      </section>
-    </div>
+    <section>
+      <h3 className="mb-2 font-semibold">{t.attendance}</h3>
+      <p className={classes.length === 0 ? "ui-muted" : ""}>{classes.length === 0 ? t.noAttendance : t.attendanceSummary(present, classes.length)}</p>
+      <ul className="mt-2">
+        {item.days.map((day) => (
+          <li key={day.date} className="flex justify-between gap-4 border-t border-slate-700 py-2">
+            <DayText day={day} />
+            <span className={`whitespace-nowrap ${day.present ? "" : "ui-muted"}`}>{day.present === null ? t.noRollCall : day.present ? t.present : t.absent}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
 function CourseCard({ item }) {
   const { t, language } = useText();
   const inClass = item.status === "enrolled" || item.status === "finished";
-  const read = item.hasText && <Button to={`/aluno/cursos/${item.courseId}`} className="w-fit">{t.openContent}</Button>;
+  const content = item.hasContent
+    ? <Button to={`/aluno/cursos/${item.courseId}`} className="w-fit">{t.openContent}</Button>
+    : inClass && <p className="ui-muted">{t.noMaterials}</p>;
   if (item.selfPaced) {
     return (
       <Panel>
         <Badge tone={inClass ? "success" : "neutral"}>{t.status[item.status]}</Badge>
         <h2 className="text-xl font-bold">{item.course}</h2>
-        {read}
-        {/* With only the text, there is no need to say that the files are missing. */}
-        {inClass && (item.materials.length > 0 || !item.hasText) && <MaterialsSection item={item} />}
+        {content}
       </Panel>
     );
   }
@@ -89,8 +74,8 @@ function CourseCard({ item }) {
           </ul>
         </section>
       )}
-      {read}
-      {inClass && <Classroom item={item} />}
+      {content}
+      {inClass && <Attendance item={item} />}
       {item.status === "finished" && <h3 className="font-semibold">{t.certificate}</h3>}
       {item.status === "finished" && !item.code && <p className="ui-muted">{item.revoked ? t.revokedTitle : t.waitingCertificate}</p>}
       {item.code && (

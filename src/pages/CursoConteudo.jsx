@@ -1,46 +1,64 @@
 import { useEffect, useState } from "react";
-import { Navigate, useParams } from "react-router-dom";
+import { Link, Navigate, useParams } from "react-router-dom";
 import { Button, Notice, PageTemplate, Panel } from "@borgonove/ui";
-import RichText from "@borgonove/ui/RichText";
-import MaterialList from "../MaterialList";
 import { studentApi } from "../studentApi";
-import { useText, useTitle } from "../text";
+import { formatSize, useText, useTitle } from "../text";
 
-/** The text and the materials of one course, for who is in it. */
+function Item({ item, courseId }) {
+  const { t, language } = useText();
+  const kind = item.isText ? t.text : item.url ? t.link : `${item.fileName.split(".").pop().toUpperCase()}, ${formatSize(item.fileSize, language)}`;
+  const label = (
+    <>
+      <span className="min-w-0 break-words font-semibold underline">{item.title}</span>
+      <span className="ui-muted whitespace-nowrap">{kind}</span>
+    </>
+  );
+  const className = "flex items-baseline justify-between gap-4 py-3";
+  return (
+    <li className="border-t border-slate-700">
+      {item.isText
+        ? <Link className={className} to={`/aluno/cursos/${courseId}/textos/${item.id}`}>{label}</Link>
+        : <a className={className} href={item.url ?? `/api/aluno/materiais/${item.id}`} target="_blank" rel="noreferrer">{label}</a>}
+    </li>
+  );
+}
+
+/** The content of one course, by section, for who is in it. */
 export default function CursoConteudo() {
   const { id } = useParams();
   const { t } = useText();
-  const [page, setPage] = useState(null);
-  const item = page?.area.courses?.find(({ courseId }) => String(courseId) === id);
-  useTitle(item?.course ?? t.studentTitle);
+  const [content, setContent] = useState(null);
+  useTitle(content?.course ?? t.studentTitle);
 
   useEffect(() => {
     let active = true;
-    Promise.all([studentApi(), studentApi(`/cursos/${encodeURIComponent(id)}/texto`)]).then(([area, content]) => {
-      if (active) setPage({ area, content });
+    studentApi(`/cursos/${encodeURIComponent(id)}/conteudo`).then((data) => {
+      if (active) setContent(data);
     });
     return () => {
       active = false;
     };
   }, [id]);
 
-  if (!page) return <PageTemplate><p role="status">{t.loadingArea}</p></PageTemplate>;
-  if (page.area.ok && !page.area.authenticated) return <Navigate to="/entrar" replace state={{ studentPage: `/aluno/cursos/${id}` }} />;
+  if (!content) return <PageTemplate><p role="status">{t.loadingArea}</p></PageTemplate>;
+  if (content.error === "NAO_AUTENTICADO") return <Navigate to="/entrar" replace state={{ studentPage: `/aluno/cursos/${id}` }} />;
 
   const back = <Button to="/aluno" variant="secondary">{t.backToArea}</Button>;
-  if (!item || !page.content.ok) {
+  if (!content.ok) {
     return (
       <PageTemplate title={t.studentTitle} actions={back}>
-        <Notice tone="error">{page.content.error === "CURSO_NAO_ENCONTRADO" ? t.noAccess : t.errorText}</Notice>
+        <Notice tone="error">{content.error === "CURSO_NAO_ENCONTRADO" ? t.noAccess : t.errorText}</Notice>
       </PageTemplate>
     );
   }
   return (
-    <PageTemplate eyebrow={t.studentTitle} title={item.course} actions={back}>
-      {/* Written only in Portuguese. */}
-      {page.content.text && <Panel as="article" lang="pt-BR"><RichText>{page.content.text}</RichText></Panel>}
-      {item.materials.length > 0 && <Panel title={t.materials}><MaterialList materials={item.materials} /></Panel>}
-      {!page.content.text && item.materials.length === 0 && <p className="ui-muted">{t.noMaterials}</p>}
+    <PageTemplate eyebrow={t.studentTitle} title={content.course} actions={back}>
+      {content.sections.length === 0 && <p className="ui-muted">{t.noMaterials}</p>}
+      {content.sections.map((section) => (
+        <Panel key={section.id} title={section.title}>
+          <ul>{section.items.map((item) => <Item key={item.id} item={item} courseId={id} />)}</ul>
+        </Panel>
+      ))}
     </PageTemplate>
   );
 }

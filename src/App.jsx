@@ -6,13 +6,16 @@ import { useAdminAuth } from "./admin/useAdminAuth";
 import Aluno from "./pages/Aluno";
 import Cadastro from "./pages/Cadastro";
 import Certificado from "./pages/Certificado";
+import CursoConteudo from "./pages/CursoConteudo";
 import Entrar from "./pages/Entrar";
 import Inscricao from "./pages/Inscricao";
 import Inicio from "./pages/Inicio";
 import Senha from "./pages/Senha";
 
 // The formatted text brings its own library.
-const CursoConteudo = lazy(() => import("./pages/CursoConteudo"));
+const CursoTexto = lazy(() => import("./pages/CursoTexto"));
+const AdminConteudo = lazy(() => import("./admin/AdminConteudo"));
+const AdminTexto = lazy(() => import("./admin/AdminTexto"));
 const AdminAluno = lazy(() => import("./admin/AdminAluno"));
 const AdminAlunos = lazy(() => import("./admin/AdminAlunos"));
 const AdminCursos = lazy(() => import("./admin/AdminCursos"));
@@ -37,6 +40,7 @@ export default function App() {
               <Route path="/c/:code" element={<Certificado />} />
               <Route path="/aluno" element={<Aluno />} />
               <Route path="/aluno/cursos/:id" element={<CursoConteudo />} />
+              <Route path="/aluno/cursos/:id/textos/:textId" element={<CursoTexto />} />
               <Route path="/entrar" element={<Entrar />} />
               <Route path="/cadastro" element={<Cadastro />} />
               <Route path="/inscricao/:id" element={<Inscricao />} />
@@ -46,6 +50,8 @@ export default function App() {
               <Route path="/admin/alunos" element={<RequireAdmin><AdminAlunos /></RequireAdmin>} />
               <Route path="/admin/alunos/:id" element={<RequireAdmin><AdminAluno /></RequireAdmin>} />
               <Route path="/admin/cursos/:id" element={<RequireAdmin><AdminCurso /></RequireAdmin>} />
+              <Route path="/admin/cursos/:id/conteudo" element={<RequireAdmin><AdminConteudo /></RequireAdmin>} />
+              <Route path="/admin/cursos/:id/conteudo/textos/:textId" element={<RequireAdmin><AdminTexto /></RequireAdmin>} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
           </Suspense>

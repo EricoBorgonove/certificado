@@ -32,6 +32,7 @@ const ERRORS = {
   ARQUIVO_VAZIO: "O arquivo está vazio.",
   ARQUIVO_GRANDE: "O arquivo passou do limite de tamanho.",
   MATERIAL_NAO_ENCONTRADO: "Este material já foi removido. Recarregue a página.",
+  SECAO_NAO_ENCONTRADA: "Esta seção já foi removida. Recarregue a página.",
   CURSO_LIVRE: "Este curso é livre: não tem data, chamada nem certificado.",
   CSRF_INVALIDO: "Sua sessão mudou. Recarregue a página e tente de novo.",
 };
