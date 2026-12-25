@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { Button, Field, Notice, PageTemplate, Panel, Toast } from "@borgonove/ui";
 import { formatHours, hasTimes } from "../../shared/schedule";
+import ConsentCheckbox from "../ConsentCheckbox";
+import NewsQuestion from "../NewsQuestion";
 import { studentApi } from "../studentApi";
 import Turnstile from "../Turnstile";
 import { formatFullDate, useText, useTitle, whatsappUrl } from "../text";
@@ -55,6 +57,9 @@ export default function Inscricao() {
   const [page, setPage] = useState();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
+  // Only in a self-paced course, whose students may never complete the record.
+  const [accepted, setAccepted] = useState(false);
+  const [news, setNews] = useState(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const { hash } = useLocation();
@@ -99,9 +104,9 @@ export default function Inscricao() {
     setBusy(true);
     const result = page.student
       ? await studentApi("/inscricao", { courseId: course.id })
-      : await studentApi("/cadastro/novo", { name, email, courseId: course.id, turnstileToken: await turnstileRef.current.getToken() });
+      : await studentApi("/cadastro/novo", { name, email, courseId: course.id, ...(course.selfPaced && { accepted, news }), turnstileToken: await turnstileRef.current.getToken() });
     setBusy(false);
-    if (!result.ok) setError(result.field === "name" ? t.nameRequired : (t.loginErrors[result.error] ?? t.errorText));
+    if (!result.ok) setError(result.field === "name" ? t.nameRequired : (t.loginErrors[result.error] ?? t.signupErrors[result.error] ?? t.errorText));
     else if (page.student) navigate("/aluno");
     else navigate("/senha", { state: { sentTo: email.trim(), signupPage: `/inscricao/${course.id}` } });
   }
@@ -120,6 +125,8 @@ export default function Inscricao() {
                 <p className="ui-muted">{course.selfPaced ? t.selfPacedSteps : t.enrollSteps}</p>
                 <Field label={t.fullName} hint={course.selfPaced ? undefined : t.fullNameHint} value={name} onChange={(event) => setName(event.target.value)} autoComplete="name" maxLength={120} />
                 <Field label={t.email} type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" maxLength={254} />
+                {course.selfPaced && <ConsentCheckbox checked={accepted} onChange={setAccepted} />}
+                {course.selfPaced && <NewsQuestion value={news} onChange={setNews} />}
                 <Turnstile ref={turnstileRef} />
               </>
             )}
