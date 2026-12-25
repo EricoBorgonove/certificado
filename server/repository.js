@@ -337,6 +337,21 @@ export function createCertificateRepository(pool) {
       });
     },
 
+    /**
+     * With its enrollments, roll calls, days and content; the students stay registered.
+     * A course with a certificate, even a revoked one, is kept: the validation page needs it.
+     */
+    async deleteCourse(id) {
+      return transaction(async (connection) => {
+        // Locks the enrollments, so no certificate is issued in between.
+        const [enrollments] = await connection.execute("SELECT code FROM cert_participants WHERE course_id = ? FOR UPDATE", [id]);
+        if (enrollments.some(({ code }) => code)) return false;
+        await connection.execute("DELETE FROM cert_participants WHERE course_id = ?", [id]);
+        await connection.execute("DELETE FROM cert_courses WHERE id = ?", [id]);
+        return true;
+      });
+    },
+
     async setSignature(id, signature) {
       await rows("UPDATE cert_courses SET signature = ? WHERE id = ?", [signature, id]);
     },

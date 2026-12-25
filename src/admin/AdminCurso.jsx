@@ -2,6 +2,7 @@ import { useEffect, useId, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { Button, Dialog, Field, Notice, PageTemplate, Panel, Select, Table, TableContainer, Textarea, Toast } from "@borgonove/ui";
 import CourseForm from "./CourseForm";
+import DeleteCourse from "./DeleteCourse";
 import RollCall from "./RollCall";
 import SelfPacedForm from "./SelfPacedForm";
 import SignupQrCode from "./SignupQrCode";
@@ -341,6 +342,8 @@ export default function AdminCurso() {
           ? <SelfPacedForm key={course.id} course={course} submitLabel="Salvar dados" onSave={saveCourse} />
           : <CourseForm key={course.id} course={course} days={days} submitLabel="Salvar dados" onSave={saveCourse} />}
       </Panel>
+
+      <DeleteCourse course={course} participants={participants} classes={classes} content={content} />
 
       {sendingAll && (
         <Dialog open title={toEmail.length === 1 ? "Enviar 1 certificado por e-mail?" : `Enviar ${toEmail.length} certificados por e-mail?`} onClose={() => setSendingAll(false)}>

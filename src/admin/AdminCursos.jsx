@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useAdminAuth } from "./useAdminAuth";
-import { Button, EmptyState, Notice, PageTemplate, Panel } from "@borgonove/ui";
+import { Button, EmptyState, Notice, PageTemplate, Panel, Toast } from "@borgonove/ui";
 import CourseForm from "./CourseForm";
 import SelfPacedForm from "./SelfPacedForm";
 import { formatPeriod, useTitle } from "../text";
@@ -10,6 +10,7 @@ import { useCertificatesApi } from "./useCertificatesApi";
 export default function AdminCursos() {
   const api = useCertificatesApi();
   const navigate = useNavigate();
+  const deleted = useLocation().state?.deleted;
   const { signOut } = useAdminAuth();
   const [courses, setCourses] = useState(null);
   const [error, setError] = useState("");
@@ -48,6 +49,7 @@ export default function AdminCursos() {
       description="Cadastre o curso, matricule os alunos, faça a chamada e emita os certificados."
       actions={<>{!creating && courses?.length > 0 && newButtons}<Button to="/admin/alunos" variant="secondary">Alunos</Button><Button variant="secondary" onClick={signOut}>Sair</Button></>}
     >
+      <Toast notice={deleted ? { text: `Curso excluído: ${deleted}.` } : null} onClose={() => navigate(".", { replace: true, state: null })} />
       {error && <Notice tone="error">{error}</Notice>}
       {creating && (
         <Panel title={creating === "free" ? "Novo curso livre" : "Novo curso"}>

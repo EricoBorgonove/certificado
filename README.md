@@ -56,7 +56,10 @@ painel; com o e-mail e a senha do aluno, a área dele. As permissões são separ
    O aluno matriculado ou finalizado vê a mesma organização em `/aluno/cursos/1`; o pré-matriculado e o cancelado não veem.
    - Os textos usam o mesmo editor do blog, só em português, e são salvos como Markdown.
    - Na primeira vez, o texto e os materiais da versão anterior vão para uma seção chamada "Conteúdo".
-6. **Certificados**: **Emitir** vale para os finalizados, a partir da data do curso.
+6. **Excluir curso**, no fim da página do curso: pede confirmação e apaga o curso com matrículas, chamadas e conteúdo; os
+   alunos continuam no cadastro. Se houver alunos, é preciso digitar o nome do curso. Um curso com certificado emitido, mesmo
+   cancelado, não pode ser excluído, porque a página de validação depende dele.
+7. **Certificados**: **Emitir** vale para os finalizados, a partir da data do curso.
 
 - **Código**: `IEC-2027-7K4M9Q`. O final é aleatório, para ninguém listar a turma trocando o número.
 - **E-mail**: na lista, escreva `Ana Souza; ana@exemplo.com`. Envie um teste para você e depois
