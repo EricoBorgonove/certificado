@@ -28,7 +28,7 @@ function FormDialog({ title, submitLabel, busy, save, onClose, children }) {
   }
   return (
     <Dialog open title={title} onClose={onClose}>
-      <form className="grid gap-5" onSubmit={submit}>
+      <form className="grid gap-5" onSubmit={submit} onChange={() => setError("")}>
         {children}
         {error && <Notice tone="error">{error}</Notice>}
         <Button type="submit" className="w-fit" disabled={busy}>{busy ? "Aguarde…" : submitLabel}</Button>

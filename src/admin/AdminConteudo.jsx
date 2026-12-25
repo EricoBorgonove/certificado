@@ -11,10 +11,10 @@ const LINK_BUTTON = "py-2 underline disabled:no-underline disabled:opacity-40";
 /** Up and down, for a section or an item. */
 function MoveButtons({ title, first, last, busy, onMove }) {
   return (
-    <>
+    <span className="whitespace-nowrap">
       <button type="button" className={`${LINK_BUTTON} px-2 no-underline`} disabled={busy || first} aria-label={`Subir ${title}`} title="Subir" onClick={() => onMove("up")}>↑</button>
       <button type="button" className={`${LINK_BUTTON} px-2 no-underline`} disabled={busy || last} aria-label={`Descer ${title}`} title="Descer" onClick={() => onMove("down")}>↓</button>
-    </>
+    </span>
   );
 }
 
@@ -34,7 +34,7 @@ function Item({ item, first, last, busy, textUrl, run, onEdit, onRemove }) {
           {item.file_name && <>: <a className="underline" href={`/api/admin/certificados/materiais/${item.id}`} target="_blank" rel="noreferrer">{item.file_name}</a>, {formatSize(item.file_size)}</>}
         </p>
       </div>
-      <div className="flex flex-wrap items-center gap-x-4">
+      <div className="flex flex-wrap items-center gap-x-3 sm:gap-x-4">
         <button type="button" className={LINK_BUTTON} disabled={busy} aria-label={`Editar ${item.title}`} onClick={edit}>Editar</button>
         <button
           type="button"
@@ -154,7 +154,7 @@ export default function AdminConteudo() {
               <h2 id={`section-${section.id}`} className="break-words text-xl font-bold">{section.title}</h2>
               {Boolean(section.hidden) && <Badge>Oculta para os alunos</Badge>}
             </div>
-            <div className="flex flex-wrap items-center gap-x-4">
+            <div className="flex flex-wrap items-center gap-x-3 sm:gap-x-4">
               <button type="button" className={LINK_BUTTON} disabled={busy} aria-label={`Renomear ${section.title}`} onClick={() => setDialog({ type: "section", section })}>Renomear</button>
               <button
                 type="button"
