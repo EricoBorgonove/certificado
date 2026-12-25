@@ -319,11 +319,16 @@ export async function buildCertificatesApp({
       };
     });
 
-    /** The course, for a student who is, or was, in it. For anyone else its content does not exist. */
+    /**
+     * The course, for a student who is, or was, in it. For anyone else its content does not exist.
+     * A self-paced course also asks for the complete record before showing the content.
+     */
     async function classOf(request, courseId) {
       const current = await students.read(request);
       if (!current) throw new CertificateError("NAO_AUTENTICADO", 401);
-      return (await repository.listStudentCourses(current.id)).find((item) => item.course_id === courseId && IN_CLASS.has(item.status)) ?? null;
+      const course = (await repository.listStudentCourses(current.id)).find((item) => item.course_id === courseId && IN_CLASS.has(item.status));
+      if (course?.self_paced && !isProfileComplete(current)) throw new CertificateError("CADASTRO_INCOMPLETO", 403);
+      return course ?? null;
     }
 
     /** A text or a file the student can open: its course, its section and itself are open to them. */

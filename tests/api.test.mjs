@@ -634,7 +634,15 @@ describe("API", () => {
     const ana = await signUp(course.id, "Ana Souza", "ana@exemplo.com");
     const area = (await student("GET", "", undefined, ana)).json();
     assert.deepEqual([area.approved, area.news, area.courses[0].status, area.courses[0].selfPaced, area.courses[0].hasContent], [true, null, "enrolled", true, true]);
-    assert.equal((await student("GET", `/materiais/${file.id}`, undefined, ana)).statusCode, 200);
+    // The content opens only with the complete record; refusing the news also opens it.
+    const { itemId: text } = (await call("POST", `secoes/${section}/textos`, { title: "Texto", text: "Olá" })).json();
+    const content = [`/cursos/${course.id}/conteudo`, `/textos/${text}`, `/materiais/${file.id}`];
+    for (const url of content) {
+      const refused = await student("GET", url, undefined, ana);
+      assert.deepEqual([refused.statusCode, refused.json().error], [403, "CADASTRO_INCOMPLETO"], url);
+    }
+    assert.equal((await student("PUT", "/cadastro", { ...PROFILE, name: "Ana Souza", accepted: true, news: false }, ana)).statusCode, 200);
+    for (const url of content) assert.equal((await student("GET", url, undefined, ana)).statusCode, 200, url);
 
     for (const [method, path, body] of [["PUT", "chamada", { date: "2027-01-08", present: [] }], ["POST", "finalizar"], ["POST", "emitir"], ["GET", "previa.pdf"], ["PUT", "assinatura", { png: PNG }], ["POST", "email-teste", { email: "a@exemplo.com" }]]) {
       assert.equal((await call(method, `cursos/${course.id}/${path}`, body)).json().error, "CURSO_LIVRE", path);
