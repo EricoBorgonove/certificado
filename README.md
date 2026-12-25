@@ -43,11 +43,17 @@ painel; com o e-mail e a senha do aluno, a área dele. As permissões são separ
      Mudar para Matriculado também aprova o cadastro. Ela fecha sozinha depois da data do curso.
    - **Página inicial do site**: o curso com horário, endereço e preço preenchidos aparece lá até a data dele, mesmo com
      as inscrições fechadas. **Ocultar da página inicial**, no mesmo bloco, tira o curso de lá. O site lê `GET /api/cursos`.
+   - **Curso livre** (**Novo curso livre**): sem data, chamada e certificado. Quem se inscreve confirma o e-mail e entra
+     direto como matriculado, com o cadastro aprovado. O tipo é escolhido na criação e não muda depois.
+   - **QR Code da inscrição**, no topo da página do curso: abre o código na tela, para a turma apontar o celular, e baixa a
+     imagem. Ele leva ao formulário de inscrição, que precisa estar aberto.
 3. **Situação** da matrícula: Pré-matriculado (ainda não pagou), Matriculado, Finalizado ou Cancelado.
 4. **Dias e chamada**: cada curso tem um ou mais dias, com data e horário. A chamada é uma por dia, com os matriculados e
    finalizados, e a frequência sai dela. Um dia com chamada só sai do curso depois que ela é apagada.
 5. **Materiais**: arquivos de até 25 MB ou links, por curso. O aluno matriculado ou finalizado vê na área dele,
    junto da própria frequência e do certificado; o pré-matriculado e o cancelado não veem.
+   - **Texto do curso**: escrito no painel com o mesmo editor do blog, só em português, e salvo como Markdown. Quem vê é
+     o mesmo grupo dos materiais, em `/aluno/cursos/1`.
 6. **Certificados**: **Emitir** vale para os finalizados, a partir da data do curso.
 
 - **Código**: `IEC-2027-7K4M9Q`. O final é aleatório, para ninguém listar a turma trocando o número.
@@ -57,6 +63,8 @@ painel; com o e-mail e a senha do aluno, a área dele. As permissões são separ
   troca, entra com a mesma senha; se você troca, ele cria a senha de novo.
 - **Arquivos**: ficam no banco, sem volume no Dokploy, e entram no backup dele. Os tipos aceitos e o limite estão em
   `shared/materials.js`.
+- **Divulgação**: o aluno responde, na inscrição ou no cadastro, se quer receber novidades e ofertas (nada vem marcado), e muda a resposta quando quiser na área dele. Em **Alunos**,
+  **Copiar e-mails para divulgação** traz só quem aceitou e confirmou o e-mail.
 - **Campos do cadastro**: a lista e os obrigatórios ficam em `shared/profile.js`.
 - **Privacidade**: o banco guarda os dados pessoais do aluno, que só aparecem para ele e no painel. A página pública mostra o que está no
   certificado e não aparece em buscadores.

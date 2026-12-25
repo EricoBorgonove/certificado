@@ -1,4 +1,5 @@
 import { randomInt } from "node:crypto";
+import { COURSE_TEXT_MAX } from "../shared/materials.js";
 
 export class CertificateError extends Error {
   constructor(code, status = 400, field) {
@@ -90,8 +91,26 @@ function normalizeDays(input) {
   return days.sort((a, b) => a.date.localeCompare(b.date));
 }
 
-export function normalizeCourse(input) {
-  const course = {};
+/** A self-paced course has only the name and what it is about; the rest is printed on certificates. */
+function normalizeSelfPaced(input) {
+  const course = { completion_text: "", place: "", hours: 0, instructor_name: "", instructor_role: "", code_prefix: "", event_date: null, days: [], self_paced: 1 };
+  course.name = cleanText(input?.name);
+  course.content = cleanText(input?.content);
+  if (!course.name) throw new CertificateError("CAMPO_OBRIGATORIO", 400, "name");
+  for (const field of ["name", "content"]) if (course[field].length > TEXT_LIMITS[field]) throw new CertificateError("TEXTO_LONGO", 400, field);
+  return course;
+}
+
+/** Markdown of the course, as the editor saves it: the line breaks stay. */
+export function normalizeCourseText(value) {
+  const text = typeof value === "string" ? value.trim() : "";
+  if (text.length > COURSE_TEXT_MAX) throw new CertificateError("TEXTO_LONGO", 400, "text");
+  return text;
+}
+
+export function normalizeCourse(input, { selfPaced = false } = {}) {
+  if (selfPaced) return normalizeSelfPaced(input);
+  const course = { self_paced: 0 };
   for (const [field, limit] of Object.entries(TEXT_LIMITS)) {
     course[field] = cleanText(input?.[field]);
     if (!course[field] && !OPTIONAL.has(field)) throw new CertificateError("CAMPO_OBRIGATORIO", 400, field);
@@ -110,9 +129,9 @@ export function normalizeCourse(input) {
 
 const SIGNUP_LIMITS = { schedule: 160, address: 200, price: 120, signup_note: 300 };
 
-/** The texts of the sign-up page. To open it, the place and the price are required, and the times when the days have none. */
-export function normalizeSignup(input, { hasTimes = false } = {}) {
-  const optional = new Set(["signup_note", ...(hasTimes ? ["schedule"] : [])]);
+/** The texts of the sign-up page. To open it, the place and the price are required, and the times when the days have none. A self-paced course needs none of them. */
+export function normalizeSignup(input, { hasTimes = false, selfPaced = false } = {}) {
+  const optional = new Set(selfPaced ? Object.keys(SIGNUP_LIMITS) : ["signup_note", ...(hasTimes ? ["schedule"] : [])]);
   const signup = { signup_open: input?.signup_open === true ? 1 : 0 };
   for (const [field, limit] of Object.entries(SIGNUP_LIMITS)) {
     signup[field] = cleanText(input?.[field]);
@@ -145,6 +164,17 @@ export function parseStudentLine(line) {
   const found = text.split(/[\s,;<>]+/).find((part) => part.includes("@"));
   const name = found ? text.replace(found, "").replace(/[\s,;<>]+$/, "") : text;
   return { name: normalizeName(name), email: normalizeEmail(found) };
+}
+
+/** The answer about receiving news, which has to be given by the student. */
+export function normalizeNews(value) {
+  if (typeof value !== "boolean") throw new CertificateError("NOVIDADES_OBRIGATORIO", 400, "news");
+  return value;
+}
+
+/** The stored answer as true, false or, when it was not asked yet, null. */
+export function toAnswer(stored) {
+  return stored === null || stored === undefined ? null : Boolean(stored);
 }
 
 export function normalizeStatus(value) {

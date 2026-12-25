@@ -14,6 +14,9 @@ export const MATERIAL_TYPES = {
   jpeg: "image/jpeg",
   zip: "application/zip",
 };
+/** Characters of the text of a course. */
+export const COURSE_TEXT_MAX = 200_000;
+
 export const MATERIAL_MAX_MB = 25;
 export const MATERIAL_MAX_BYTES = MATERIAL_MAX_MB * 1024 * 1024;
 

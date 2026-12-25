@@ -8,7 +8,8 @@ CREATE TABLE IF NOT EXISTS cert_courses (
   name VARCHAR(160) NOT NULL,
   -- Line above the course name, as "pela conclusão da".
   completion_text VARCHAR(80) NOT NULL,
-  event_date DATE NOT NULL,
+  -- NULL in a self-paced course.
+  event_date DATE NULL,
   place VARCHAR(80) NOT NULL,
   hours SMALLINT UNSIGNED NOT NULL,
   content VARCHAR(600) NOT NULL DEFAULT '',

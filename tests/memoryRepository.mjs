@@ -8,7 +8,7 @@ export function createMemoryCertificates() {
   const passwordTokens = new Map();
   const studentSessions = new Map();
   let nextId = 1;
-  const listed = (course) => course && { ...course, end_date: course.days.at(-1).date };
+  const listed = ({ text: _text, ...course }) => ({ ...course, end_date: course.days.at(-1)?.date ?? null });
   const copy = (value) => (value ? { ...value } : null);
   const participant = (id) => participants.find((item) => item.id === id);
   const student = (id) => students.find((item) => item.id === id);
@@ -28,7 +28,8 @@ export function createMemoryCertificates() {
       });
     },
     async findCourse(id) {
-      return listed(courses.find((course) => course.id === id)) ?? null;
+      const course = courses.find((item) => item.id === id);
+      return course ? listed(course) : null;
     },
     async insertCourse(course) {
       courses.push({ id: nextId, signature: null, signup_open: 0, schedule: "", address: "", price: "", signup_note: "", hidden: 0, ...course });
@@ -49,6 +50,12 @@ export function createMemoryCertificates() {
     async updateCourse(id, course) {
       Object.assign(courses.find((item) => item.id === id), course);
     },
+    async findCourseText(id) {
+      return courses.find((item) => item.id === id).text ?? "";
+    },
+    async setCourseText(id, text) {
+      await this.updateCourse(id, { text });
+    },
     async setSignature(id, signature) {
       courses.find((item) => item.id === id).signature = signature;
     },
@@ -67,9 +74,9 @@ export function createMemoryCertificates() {
     async insertParticipant(courseId, studentId, status) {
       participants.push({ id: nextId++, course_id: courseId, student_id: studentId, status, code: null, issued_at: null, revoked_at: null, emailed_at: null });
     },
-    async preEnroll(courseId, studentId) {
+    async selfEnroll(courseId, studentId) {
       if (participants.some((item) => item.course_id === courseId && item.student_id === studentId)) return;
-      await this.insertParticipant(courseId, studentId, "pending");
+      await this.insertParticipant(courseId, studentId, courses.find((item) => item.id === courseId).self_paced ? "enrolled" : "pending");
     },
     async setStatus(id, status) {
       participant(id).status = status;
@@ -142,7 +149,7 @@ export function createMemoryCertificates() {
       return copy(students.find((item) => item.email && item.email === email));
     },
     async insertStudent({ name, email, approval = "approved" }) {
-      students.push({ id: nextId, name, email, approval, password_hash: null, accepted_at: null });
+      students.push({ id: nextId, name, email, approval, password_hash: null, accepted_at: null, news: null });
       return nextId++;
     },
     async updateStudent(id, { name, email }) {
@@ -153,6 +160,9 @@ export function createMemoryCertificates() {
     },
     async setAccepted(id, acceptedAt) {
       student(id).accepted_at = acceptedAt;
+    },
+    async setNews(id, news) {
+      student(id).news = news ? 1 : 0;
     },
     async approveStudent(id) {
       student(id).approval = "approved";
@@ -175,17 +185,17 @@ export function createMemoryCertificates() {
         .filter((item) => item.student_id === studentId)
         .map((item) => {
           const course = courses.find(({ id }) => id === item.course_id);
-          return { ...item, course: course.name, event_date: course.event_date, end_date: listed(course).end_date, place: course.place, hours: course.hours };
+          return { ...item, course: course.name, event_date: course.event_date, end_date: listed(course).end_date, place: course.place, hours: course.hours, self_paced: course.self_paced, has_text: course.text ? 1 : 0 };
         });
     },
-    async savePasswordToken({ tokenHash, studentId, courseId = null, newEmail = null, expiresAtMs }) {
-      passwordTokens.set(tokenHash, { studentId, courseId, newEmail, expiresAtMs });
+    async savePasswordToken({ tokenHash, studentId, courseId = null, news = null, newEmail = null, expiresAtMs }) {
+      passwordTokens.set(tokenHash, { studentId, courseId, news, newEmail, expiresAtMs });
     },
     async takePasswordToken(tokenHash, nowMs) {
       const token = passwordTokens.get(tokenHash);
       if (!token || token.newEmail || token.expiresAtMs <= nowMs) return null;
       passwordTokens.delete(tokenHash);
-      return { studentId: token.studentId, courseId: token.courseId };
+      return { studentId: token.studentId, courseId: token.courseId, news: token.news };
     },
     async takeEmailToken(tokenHash, studentId, nowMs) {
       const token = passwordTokens.get(tokenHash);

@@ -2,8 +2,11 @@ import { useEffect, useId, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { Button, Dialog, Field, Notice, PageTemplate, Panel, Select, Table, TableContainer, Textarea, Toast } from "@borgonove/ui";
 import CourseForm from "./CourseForm";
+import CourseText from "./CourseText";
 import Materials from "./Materials";
 import RollCall from "./RollCall";
+import SelfPacedForm from "./SelfPacedForm";
+import SignupQrCode from "./SignupQrCode";
 import SignupSettings from "./SignupSettings";
 import { signatureFromPhoto } from "./signature";
 import { STATUS_OPTIONS } from "./status";
@@ -17,7 +20,7 @@ export default function AdminCurso() {
   const [notice, setNotice] = useState(null);
   const [names, setNames] = useState("");
   const [busy, setBusy] = useState(false);
-  const [newStatus, setNewStatus] = useState("pending");
+  const [chosenStatus, setNewStatus] = useState("pending");
   const [inviting, setInviting] = useState(true);
   const [students, setStudents] = useState([]);
   const [chosen, setChosen] = useState("");
@@ -65,7 +68,11 @@ export default function AdminCurso() {
     );
   }
 
-  const { course, participants, days, classes, materials, publicUrl, emailEnabled } = details;
+  const { course, participants, days, classes, materials, text, publicUrl, emailEnabled } = details;
+  const selfPaced = Boolean(course.self_paced);
+  // Nobody waits for a payment or finishes a self-paced course.
+  const newStatus = selfPaced ? "enrolled" : chosenStatus;
+  const statusesOf = (person) => (selfPaced ? STATUS_OPTIONS.filter(([status]) => status === "enrolled" || status === "canceled" || status === person.status) : STATUS_OPTIONS);
   const waiting = participants.filter((person) => person.status === "finished" && !person.code).length;
   const issued = participants.filter((person) => person.code).length;
   const toEmail = participants.filter((person) => person.code && !person.revoked_at && person.email && !person.emailed_at);
@@ -163,11 +170,16 @@ export default function AdminCurso() {
     <PageTemplate
       breadcrumbs={[{ label: "Cursos", to: "/admin" }, { label: course.name }]}
       title={course.name}
-      description={`${formatPeriod(course.event_date, course.end_date)}, ${course.place}. ${course.hours} horas.`}
+      description={selfPaced ? "Curso livre: sem data, chamada e certificado." : `${formatPeriod(course.event_date, course.end_date)}, ${course.place}. ${course.hours} horas.`}
       actions={
-        <a className="ui-button ui-button--secondary" href={`/api/admin/certificados/cursos/${course.id}/previa.pdf`} target="_blank" rel="noreferrer">
-          Ver prévia do certificado
-        </a>
+        <>
+          <SignupQrCode course={course} publicUrl={publicUrl} closed={!course.signup_open || details.started} />
+          {!selfPaced && (
+            <a className="ui-button ui-button--secondary" href={`/api/admin/certificados/cursos/${course.id}/previa.pdf`} target="_blank" rel="noreferrer">
+              Ver prévia do certificado
+            </a>
+          )}
+        </>
       }
     >
       <Toast notice={notice} onClose={() => setNotice(null)} />
@@ -175,12 +187,12 @@ export default function AdminCurso() {
       <SignupSettings key={`signup-${course.id}`} course={course} days={days} started={details.started} publicUrl={publicUrl} busy={busy} run={run} setNotice={setNotice} />
 
       <Panel title="Alunos do curso">
-        <div className="ui-field max-w-xs">
+        {!selfPaced && <div className="ui-field max-w-xs">
           <label htmlFor={statusId}>Incluir como</label>
           <Select id={statusId} value={newStatus} onChange={(event) => setNewStatus(event.target.value)}>
             {STATUS_OPTIONS.filter(([status]) => status === "pending" || status === "enrolled").map(([status, label]) => <option key={status} value={status}>{label}</option>)}
           </Select>
-        </div>
+        </div>}
         {notEnrolled.length > 0 && (
           <form className="grid gap-4" onSubmit={enroll}>
             <div className="ui-field">
@@ -197,7 +209,7 @@ export default function AdminCurso() {
           <div className="ui-field">
             <label htmlFor={namesId}>Alunos novos</label>
             <Textarea id={namesId} rows={4} value={names} onChange={(event) => setNames(event.target.value)} aria-describedby={`${namesId}-help`} />
-            <p id={`${namesId}-help`} className="ui-muted">Um aluno por linha: o nome completo, como deve sair no certificado, e o e-mail. Exemplo: Ana Souza; ana@exemplo.com. O e-mail é o login do aluno.</p>
+            <p id={`${namesId}-help`} className="ui-muted">Um aluno por linha: o nome completo{selfPaced ? "" : ", como deve sair no certificado,"} e o e-mail. Exemplo: Ana Souza; ana@exemplo.com. O e-mail é o login do aluno.</p>
             {emailEnabled && (
               <label className="flex cursor-pointer items-center gap-3">
                 <input type="checkbox" className="h-5 w-5" checked={inviting} onChange={(event) => setInviting(event.target.checked)} />
@@ -215,8 +227,8 @@ export default function AdminCurso() {
                 <tr>
                   <th className="p-3">Nome</th>
                   <th className="p-3">Situação</th>
-                  <th className="p-3">Presença</th>
-                  <th className="p-3">Certificado</th>
+                  {!selfPaced && <th className="p-3">Presença</th>}
+                  {!selfPaced && <th className="p-3">Certificado</th>}
                   <th className="p-3">Ações</th>
                 </tr>
               </thead>
@@ -235,15 +247,15 @@ export default function AdminCurso() {
                         disabled={busy || Boolean(person.code)}
                         onChange={(event) => run(`matriculas/${person.id}`, { method: "PATCH", body: { status: event.target.value } }, () => `Situação de ${person.name} salva.`)}
                       >
-                        {STATUS_OPTIONS.map(([status, label]) => <option key={status} value={status}>{label}</option>)}
+                        {statusesOf(person).map(([status, label]) => <option key={status} value={status}>{label}</option>)}
                       </Select>
                     </td>
-                    <td className="p-3 whitespace-nowrap">{classes.length > 0 ? `${presences(person)} de ${classes.length}` : <span className="ui-muted">Sem chamada</span>}</td>
-                    <td className="p-3 whitespace-nowrap">
+                    {!selfPaced && <td className="p-3 whitespace-nowrap">{classes.length > 0 ? `${presences(person)} de ${classes.length}` : <span className="ui-muted">Sem chamada</span>}</td>}
+                    {!selfPaced && <td className="p-3 whitespace-nowrap">
                       {!person.code && <span className="ui-muted">Não emitido</span>}
                       {person.code && (person.revoked_at ? "Cancelado" : <a className="underline" href={`/c/${person.code}`} target="_blank" rel="noreferrer">{person.code}</a>)}
                       {person.emailed_at && <span className="ui-muted block">Enviado em {formatDate(person.emailed_at.slice(0, 10))}</span>}
-                    </td>
+                    </td>}
                     <td className="p-3">
                       <div className="flex gap-4 whitespace-nowrap">
                         {!person.code && <button type="button" className="py-2 underline" disabled={busy} onClick={() => run(`matriculas/${person.id}`, { method: "DELETE" }, () => `${person.name} saiu do curso.`)}>Remover do curso</button>}
@@ -262,63 +274,69 @@ export default function AdminCurso() {
         <p className="ui-muted">Para corrigir o nome ou o e-mail, abra o <Link className="underline" to="/admin/alunos">cadastro de alunos</Link>.</p>
       </Panel>
 
-      <RollCall course={course} participants={participants} days={days} classes={classes} busy={busy} run={run} />
+      {!selfPaced && <RollCall course={course} participants={participants} days={days} classes={classes} busy={busy} run={run} />}
+
+      <CourseText key={`text-${course.id}`} course={course} text={text} busy={busy} run={run} />
 
       <Materials course={course} materials={materials} busy={busy} run={run} />
 
-      <Panel title="Certificados">
-        <div className="ui-actions">
-          <Button
-            disabled={busy || waiting === 0}
-            onClick={() => run(`cursos/${course.id}/emitir`, { method: "POST" }, (data) => {
-              const total = data.participants.filter((person) => person.code).length - issued;
-              return total === 1 ? "1 certificado emitido." : `${total} certificados emitidos.`;
-            })}
-          >
-            {waiting > 0 ? `Emitir ${waiting} ${waiting === 1 ? "certificado" : "certificados"}` : "Emitir certificados"}
-          </Button>
-          <p className="ui-muted">{waiting > 0 ? "Emite para quem está finalizado e ainda não tem certificado." : "Quando a situação do aluno é Finalizado, o certificado pode ser emitido."}</p>
-        </div>
-      </Panel>
+      {!selfPaced && <>
+        <Panel title="Certificados">
+          <div className="ui-actions">
+            <Button
+              disabled={busy || waiting === 0}
+              onClick={() => run(`cursos/${course.id}/emitir`, { method: "POST" }, (data) => {
+                const total = data.participants.filter((person) => person.code).length - issued;
+                return total === 1 ? "1 certificado emitido." : `${total} certificados emitidos.`;
+              })}
+            >
+              {waiting > 0 ? `Emitir ${waiting} ${waiting === 1 ? "certificado" : "certificados"}` : "Emitir certificados"}
+            </Button>
+            <p className="ui-muted">{waiting > 0 ? "Emite para quem está finalizado e ainda não tem certificado." : "Quando a situação do aluno é Finalizado, o certificado pode ser emitido."}</p>
+          </div>
+        </Panel>
 
-      <Panel title="Envio por e-mail">
-        {emailEnabled ? (
-          <>
-            <p className="ui-muted">Cada aluno recebe o link do certificado e o PDF anexado. Antes, envie um teste para o seu e-mail.</p>
-            <form className="grid max-w-md gap-4" onSubmit={sendTest}>
-              <Field label="E-mail para o teste" type="email" value={testEmail} maxLength={254} required onChange={(event) => setTestEmail(event.target.value)} />
-              <Button type="submit" variant="secondary" className="w-fit" disabled={busy}>Enviar teste</Button>
-            </form>
-            <div className="ui-actions">
-              <Button disabled={busy || toEmail.length === 0} onClick={() => setSendingAll(true)}>
-                {toEmail.length > 0 ? `Enviar ${toEmail.length} por e-mail` : "Enviar por e-mail"}
-              </Button>
-              <p className="ui-muted">{toEmail.length > 0 ? "Envia para quem tem certificado e ainda não recebeu." : "Ninguém com certificado e e-mail aguarda envio."}</p>
-            </div>
-          </>
-        ) : (
-          <p className="ui-muted">O envio está desligado: faltam SMTP_USER e SMTP_PASS no Dokploy.</p>
-        )}
-      </Panel>
+        <Panel title="Envio por e-mail">
+          {emailEnabled ? (
+            <>
+              <p className="ui-muted">Cada aluno recebe o link do certificado e o PDF anexado. Antes, envie um teste para o seu e-mail.</p>
+              <form className="grid max-w-md gap-4" onSubmit={sendTest}>
+                <Field label="E-mail para o teste" type="email" value={testEmail} maxLength={254} required onChange={(event) => setTestEmail(event.target.value)} />
+                <Button type="submit" variant="secondary" className="w-fit" disabled={busy}>Enviar teste</Button>
+              </form>
+              <div className="ui-actions">
+                <Button disabled={busy || toEmail.length === 0} onClick={() => setSendingAll(true)}>
+                  {toEmail.length > 0 ? `Enviar ${toEmail.length} por e-mail` : "Enviar por e-mail"}
+                </Button>
+                <p className="ui-muted">{toEmail.length > 0 ? "Envia para quem tem certificado e ainda não recebeu." : "Ninguém com certificado e e-mail aguarda envio."}</p>
+              </div>
+            </>
+          ) : (
+            <p className="ui-muted">O envio está desligado: faltam SMTP_USER e SMTP_PASS no Dokploy.</p>
+          )}
+        </Panel>
 
-      <Panel title="Assinatura">
-        <p className="ui-muted">
-          {course.has_signature
-            ? "O certificado sai com a assinatura enviada."
-            : "O certificado sai só com a linha e o nome. Envie uma foto da assinatura em papel branco, feita com caneta escura; o fundo é removido."}
-        </p>
-        <div className="ui-actions">
-          <label htmlFor={fileId} className="ui-button ui-button--secondary cursor-pointer focus-within:outline focus-within:outline-2">
-            {course.has_signature ? "Trocar assinatura" : "Enviar foto da assinatura"}
-            <input id={fileId} type="file" accept="image/*" className="sr-only" onChange={saveSignature} />
-          </label>
-          {course.has_signature && <Button variant="secondary" disabled={busy} onClick={() => run(`cursos/${course.id}/assinatura`, { method: "PUT", body: { png: null } }, () => "Assinatura removida.")}>Remover</Button>}
-        </div>
-      </Panel>
+        <Panel title="Assinatura">
+          <p className="ui-muted">
+            {course.has_signature
+              ? "O certificado sai com a assinatura enviada."
+              : "O certificado sai só com a linha e o nome. Envie uma foto da assinatura em papel branco, feita com caneta escura; o fundo é removido."}
+          </p>
+          <div className="ui-actions">
+            <label htmlFor={fileId} className="ui-button ui-button--secondary cursor-pointer focus-within:outline focus-within:outline-2">
+              {course.has_signature ? "Trocar assinatura" : "Enviar foto da assinatura"}
+              <input id={fileId} type="file" accept="image/*" className="sr-only" onChange={saveSignature} />
+            </label>
+            {course.has_signature && <Button variant="secondary" disabled={busy} onClick={() => run(`cursos/${course.id}/assinatura`, { method: "PUT", body: { png: null } }, () => "Assinatura removida.")}>Remover</Button>}
+          </div>
+        </Panel>
+      </>}
 
       <Panel title="Dados do curso">
-        <p className="ui-muted">Uma correção aqui vale também para os certificados já emitidos.</p>
-        <CourseForm key={course.id} course={course} days={days} submitLabel="Salvar dados" onSave={saveCourse} />
+        {!selfPaced && <p className="ui-muted">Uma correção aqui vale também para os certificados já emitidos.</p>}
+        {selfPaced
+          ? <SelfPacedForm key={course.id} course={course} submitLabel="Salvar dados" onSave={saveCourse} />
+          : <CourseForm key={course.id} course={course} days={days} submitLabel="Salvar dados" onSave={saveCourse} />}
       </Panel>
 
       {sendingAll && (

@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import { PROFILE_FIELDS } from "../shared/profile.js";
+import { toAnswer } from "./rules.js";
 
 const SCHEMA = new URL("./schema.sql", import.meta.url);
 
@@ -21,6 +22,9 @@ const STUDENT_COLUMNS = {
   approval: "ENUM('approved', 'waiting') NOT NULL DEFAULT 'approved'",
   // When the student agreed to the use of the data.
   accepted_at: "DATETIME NULL",
+  // Whether the student wants news about other courses, and when they answered. NULL: not asked yet.
+  news: "TINYINT(1) NULL",
+  news_at: "DATETIME NULL",
   cpf: "CHAR(11) NULL",
   birth_date: "DATE NULL",
   phone: "VARCHAR(11) NULL",
@@ -46,6 +50,13 @@ const COURSE_SIGNUP_COLUMNS = {
   signup_note: "VARCHAR(300) NOT NULL DEFAULT ''",
 };
 
+const COURSE_CONTENT_COLUMNS = {
+  // Only materials and text: no dates, roll call or certificate.
+  self_paced: "TINYINT(1) NOT NULL DEFAULT 0",
+  // Markdown. Read on its own (findCourseText): it may be long.
+  text: "MEDIUMTEXT NULL",
+};
+
 const COURSE_HOME_COLUMNS = {
   // Kept out of the site's home page by the admin.
   hidden: "TINYINT(1) NOT NULL DEFAULT 0",
@@ -54,6 +65,8 @@ const COURSE_HOME_COLUMNS = {
 const TOKEN_COLUMNS = {
   // The course chosen on the sign-up page: whoever uses the code enters it.
   course_id: "INT UNSIGNED NULL",
+  // The answer about news on the sign-up form: it counts once the e-mail is confirmed.
+  news: "TINYINT(1) NULL",
   // Set on the codes that confirm a new e-mail: those never create a password.
   new_email: "VARCHAR(254) NULL",
 };
@@ -74,11 +87,18 @@ async function addColumns(pool, table, wanted) {
 export async function migrateCertificates(pool) {
   for (const statement of schemaStatements()) await pool.query(statement);
   await addColumns(pool, "cert_students", STUDENT_COLUMNS);
-  await addColumns(pool, "cert_courses", { ...COURSE_SIGNUP_COLUMNS, ...COURSE_HOME_COLUMNS });
+  await addColumns(pool, "cert_courses", { ...COURSE_SIGNUP_COLUMNS, ...COURSE_HOME_COLUMNS, ...COURSE_CONTENT_COLUMNS });
+  await allowCoursesWithoutDate(pool);
   await addColumns(pool, "cert_password_tokens", TOKEN_COLUMNS);
 
   await migrateParticipants(pool);
   await fillCourseDays(pool);
+}
+
+/** event_date is NULL in the self-paced courses. */
+async function allowCoursesWithoutDate(pool) {
+  const [[column]] = await pool.query("SHOW COLUMNS FROM cert_courses LIKE 'event_date'");
+  if (column.Null === "NO") await pool.query("ALTER TABLE cert_courses MODIFY COLUMN event_date DATE NULL");
 }
 
 /** Courses older than cert_course_days: the course date and the days that have a roll call. */
@@ -86,7 +106,7 @@ async function fillCourseDays(pool) {
   await pool.query(
     `INSERT INTO cert_course_days (course_id, class_date)
     SELECT known.course_id, known.class_date FROM (
-      SELECT id AS course_id, event_date AS class_date FROM cert_courses
+      SELECT id AS course_id, event_date AS class_date FROM cert_courses WHERE event_date IS NOT NULL
       UNION
       SELECT p.course_id, a.class_date FROM cert_attendance a JOIN cert_participants p ON p.id = a.participant_id
     ) known
@@ -163,12 +183,12 @@ export const COURSE_FIELDS = [
 
 const SIGNUP_FIELDS = Object.keys(COURSE_SIGNUP_COLUMNS);
 const END_DATE = "COALESCE((SELECT MAX(d.class_date) FROM cert_course_days d WHERE d.course_id = c.id), c.event_date) AS end_date";
-const COURSE_COLUMNS = `c.id, ${END_DATE}, ${[...COURSE_FIELDS, ...SIGNUP_FIELDS, "hidden"].map((field) => `c.${field}`).join(", ")}`;
+const COURSE_COLUMNS = `c.id, ${END_DATE}, ${[...COURSE_FIELDS, ...SIGNUP_FIELDS, "hidden", "self_paced"].map((field) => `c.${field}`).join(", ")}`;
 // Size of each stored part of a file.
 const CHUNK_BYTES = 512 * 1024;
 const MATERIAL = "SELECT id, course_id, title, url, file_name, file_size, created_at FROM cert_materials";
 const PROFILE_KEYS = PROFILE_FIELDS.map((field) => field.key);
-const STUDENT = `SELECT id, name, email, password_hash IS NOT NULL AS has_password, approval, accepted_at, ${PROFILE_KEYS.join(", ")}
+const STUDENT = `SELECT id, name, email, password_hash IS NOT NULL AS has_password, approval, accepted_at, news, ${PROFILE_KEYS.join(", ")}
   FROM cert_students`;
 const PARTICIPANTS = `SELECT p.id, p.course_id, p.student_id, s.name, s.email, s.password_hash IS NOT NULL AS has_password,
   p.status, p.code, p.issued_at, p.revoked_at, p.emailed_at
@@ -244,10 +264,11 @@ export function createCertificateRepository(pool) {
     },
 
     async insertCourse({ days, ...course }) {
+      const fields = [...COURSE_FIELDS, "self_paced"];
       return transaction(async (connection) => {
         const [{ insertId }] = await connection.execute(
-          `INSERT INTO cert_courses (${COURSE_FIELDS.join(", ")}) VALUES (${COURSE_FIELDS.map(() => "?").join(", ")})`,
-          COURSE_FIELDS.map((field) => course[field]),
+          `INSERT INTO cert_courses (${fields.join(", ")}) VALUES (${fields.map(() => "?").join(", ")})`,
+          fields.map((field) => course[field]),
         );
         await saveDays(connection, insertId, days);
         return Number(insertId);
@@ -262,6 +283,16 @@ export function createCertificateRepository(pool) {
         ]);
         await saveDays(connection, id, days);
       });
+    },
+
+    /** Markdown, or "" while there is none. */
+    async findCourseText(id) {
+      const [course] = await rows("SELECT text FROM cert_courses WHERE id = ?", [id]);
+      return course?.text ?? "";
+    },
+
+    async setCourseText(id, text) {
+      await rows("UPDATE cert_courses SET text = ? WHERE id = ?", [text || null, id]);
     },
 
     async setSignature(id, signature) {
@@ -286,11 +317,14 @@ export function createCertificateRepository(pool) {
       await rows("INSERT INTO cert_participants (course_id, student_id, status) VALUES (?, ?, ?)", [courseId, studentId, status]);
     },
 
-    /** Pre-enrolls who signed up alone. Whoever is already in the course stays as they are. */
-    async preEnroll(courseId, studentId) {
+    /**
+     * Enters who signed up alone: pre-enrolled or, in a self-paced course,
+     * enrolled right away. Whoever is already in the course stays as they are.
+     */
+    async selfEnroll(courseId, studentId) {
       await rows(
         `INSERT INTO cert_participants (course_id, student_id, status)
-        SELECT c.id, ?, 'pending' FROM cert_courses c
+        SELECT c.id, ?, IF(c.self_paced, 'enrolled', 'pending') FROM cert_courses c
         WHERE c.id = ? AND NOT EXISTS (SELECT 1 FROM cert_participants p WHERE p.course_id = ? AND p.student_id = ?)`,
         [studentId, courseId, courseId, studentId],
       );
@@ -439,6 +473,10 @@ export function createCertificateRepository(pool) {
       await rows("UPDATE cert_students SET accepted_at = ? WHERE id = ?", [acceptedAt, id]);
     },
 
+    async setNews(id, news, answeredAt) {
+      await rows("UPDATE cert_students SET news = ?, news_at = ? WHERE id = ?", [news ? 1 : 0, answeredAt, id]);
+    },
+
     async approveStudent(id) {
       await rows("UPDATE cert_students SET approval = 'approved' WHERE id = ?", [id]);
     },
@@ -464,18 +502,20 @@ export function createCertificateRepository(pool) {
 
     async listStudentCourses(studentId) {
       return rows(
-        `SELECT p.id, p.course_id, p.status, p.code, p.issued_at, p.revoked_at, c.name AS course, c.event_date, ${END_DATE}, c.place, c.hours
+        `SELECT p.id, p.course_id, p.status, p.code, p.issued_at, p.revoked_at, c.name AS course, c.event_date, ${END_DATE}, c.place, c.hours,
+          c.self_paced, c.text IS NOT NULL AS has_text
         FROM cert_participants p JOIN cert_courses c ON c.id = p.course_id
         WHERE p.student_id = ? ORDER BY c.event_date DESC, p.id DESC`,
         [studentId],
       );
     },
 
-    async savePasswordToken({ tokenHash, studentId, courseId = null, newEmail = null, expiresAtMs }) {
-      await rows("INSERT INTO cert_password_tokens (token_hash, student_id, course_id, new_email, expires_at_ms) VALUES (?, ?, ?, ?, ?)", [
+    async savePasswordToken({ tokenHash, studentId, courseId = null, news = null, newEmail = null, expiresAtMs }) {
+      await rows("INSERT INTO cert_password_tokens (token_hash, student_id, course_id, news, new_email, expires_at_ms) VALUES (?, ?, ?, ?, ?, ?)", [
         tokenHash,
         studentId,
         courseId,
+        news,
         newEmail,
         expiresAtMs,
       ]);
@@ -492,15 +532,15 @@ export function createCertificateRepository(pool) {
       return result.affectedRows > 0 ? token.new_email : null;
     },
 
-    /** Uses up the link: only the request that deletes it gets the student and the course, if any. */
+    /** Uses up the link: only the request that deletes it gets the student and what was chosen on the sign-up form. */
     async takePasswordToken(tokenHash, nowMs) {
-      const [token] = await rows("SELECT student_id, course_id FROM cert_password_tokens WHERE token_hash = ? AND new_email IS NULL AND expires_at_ms > ?", [
+      const [token] = await rows("SELECT student_id, course_id, news FROM cert_password_tokens WHERE token_hash = ? AND new_email IS NULL AND expires_at_ms > ?", [
         tokenHash,
         nowMs,
       ]);
       if (!token) return null;
       const result = await rows("DELETE FROM cert_password_tokens WHERE token_hash = ?", [tokenHash]);
-      return result.affectedRows > 0 ? { studentId: token.student_id, courseId: token.course_id } : null;
+      return result.affectedRows > 0 ? { studentId: token.student_id, courseId: token.course_id, news: toAnswer(token.news) } : null;
     },
 
     async createStudentSession({ idHash, studentId, expiresAtMs }) {

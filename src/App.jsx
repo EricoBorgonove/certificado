@@ -11,6 +11,8 @@ import Inscricao from "./pages/Inscricao";
 import Inicio from "./pages/Inicio";
 import Senha from "./pages/Senha";
 
+// The formatted text brings its own library.
+const CursoConteudo = lazy(() => import("./pages/CursoConteudo"));
 const AdminAluno = lazy(() => import("./admin/AdminAluno"));
 const AdminAlunos = lazy(() => import("./admin/AdminAlunos"));
 const AdminCursos = lazy(() => import("./admin/AdminCursos"));
@@ -34,6 +36,7 @@ export default function App() {
               <Route path="/" element={<Inicio />} />
               <Route path="/c/:code" element={<Certificado />} />
               <Route path="/aluno" element={<Aluno />} />
+              <Route path="/aluno/cursos/:id" element={<CursoConteudo />} />
               <Route path="/entrar" element={<Entrar />} />
               <Route path="/cadastro" element={<Cadastro />} />
               <Route path="/inscricao/:id" element={<Inscricao />} />
