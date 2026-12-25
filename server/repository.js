@@ -631,12 +631,6 @@ export function createCertificateRepository(pool) {
       return result.affectedRows > 0 ? token.new_email : null;
     },
 
-    /** Who the code belongs to, without using it up, or null. */
-    async findPasswordTokenStudent(tokenHash, nowMs) {
-      const [token] = await rows("SELECT student_id FROM cert_password_tokens WHERE token_hash = ? AND new_email IS NULL AND expires_at_ms > ?", [tokenHash, nowMs]);
-      return token ? this.findStudent(token.student_id) : null;
-    },
-
     /** Uses up the link: only the request that deletes it gets the student and the course, if any. */
     async takePasswordToken(tokenHash, nowMs) {
       const [token] = await rows("SELECT student_id, course_id FROM cert_password_tokens WHERE token_hash = ? AND new_email IS NULL AND expires_at_ms > ?", [

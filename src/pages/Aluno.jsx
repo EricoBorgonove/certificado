@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import { Navigate } from "react-router-dom";
 import { Badge, Button, EmptyState, Notice, PageTemplate, Panel, Toast } from "@borgonove/ui";
 import EmailChange from "../EmailChange";
-import NewsQuestion from "../NewsQuestion";
 import { formatHours } from "../../shared/schedule";
 import ProfileForm from "../ProfileForm";
 import { studentApi } from "../studentApi";
@@ -119,12 +118,6 @@ export default function Aluno() {
     window.scrollTo(0, 0);
   }
 
-  async function changeNews(news) {
-    const { ok } = await studentApi("/novidades", { news }, "PUT");
-    if (ok) setArea((current) => ({ ...current, news }));
-    setNotice(ok ? { text: news ? t.newsOn : t.newsOff } : { tone: "error", text: t.errorText });
-  }
-
   async function signOut() {
     const { ok } = await studentApi("/sair", {});
     if (ok) setArea({ ok: true, authenticated: false });
@@ -146,7 +139,7 @@ export default function Aluno() {
   const profile = (!area.complete || editing) && (
     <Panel title={area.complete ? t.myData : t.completeTitle}>
       {!area.complete && <p className="ui-muted">{t.completeText}</p>}
-      <ProfileForm student={area.student} nameLocked={area.nameLocked} emailHint={editing ? t.emailBelow : undefined} submitLabel={t.saveProfile} onSave={saveProfile} />
+      <ProfileForm student={{ ...area.student, news: area.news }} nameLocked={area.nameLocked} emailHint={editing ? t.emailBelow : undefined} submitLabel={t.saveProfile} onSave={saveProfile} />
       {editing && <Button variant="secondary" className="w-fit" onClick={() => setEditing(false)}>{t.cancel}</Button>}
     </Panel>
   );
@@ -171,7 +164,6 @@ export default function Aluno() {
       {area.approved && area.courses.length === 0 && <EmptyState title={t.noCourses} description={t.noCoursesText} />}
       {area.courses.map((item) => <CourseCard key={item.id} item={item} />)}
       {coursesFirst && profile}
-      <Panel><NewsQuestion value={area.news} onChange={changeNews} /></Panel>
     </PageTemplate>
   );
 }

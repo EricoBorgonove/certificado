@@ -1,6 +1,7 @@
 import { useId, useState } from "react";
 import { AppLink, Button, Field, Toast } from "@borgonove/ui";
 import { formatValue, PROFILE_FIELDS } from "../shared/profile";
+import NewsQuestion from "./NewsQuestion";
 import { useText } from "./text";
 
 /**
@@ -17,6 +18,8 @@ export default function ProfileForm({ student = {}, forAdmin = false, nameLocked
     ...Object.fromEntries(PROFILE_FIELDS.map(({ key, kind }) => [key, formatValue(kind, student[key])])),
   }));
   const [accepted, setAccepted] = useState(Boolean(student.accepted_at));
+  // Null until answered here: saving other data keeps the answer.
+  const [news, setNews] = useState(null);
   const [failure, setFailure] = useState(null);
   const [saving, setSaving] = useState(false);
 
@@ -30,7 +33,7 @@ export default function ProfileForm({ student = {}, forAdmin = false, nameLocked
     event.preventDefault();
     const form = event.currentTarget;
     setSaving(true);
-    const result = await onSave({ ...values, accepted });
+    const result = await onSave({ ...values, accepted, ...(news !== null && { news }) });
     setSaving(false);
     setFailure(result.ok ? null : result);
     if (!result.ok) form.elements.namedItem(result.field ?? "")?.focus?.();
@@ -74,6 +77,14 @@ export default function ProfileForm({ student = {}, forAdmin = false, nameLocked
           </label>
         </div>
       )}
+      {!forAdmin && (!student.accepted_at && student.news === null
+        ? <NewsQuestion value={news} onChange={setNews} />
+        : (
+          <label className="ui-muted flex cursor-pointer items-start gap-3 leading-relaxed">
+            <input type="checkbox" className="mt-1 h-5 w-5 shrink-0" checked={news ?? Boolean(student.news)} onChange={(event) => setNews(event.target.checked)} />
+            {t.newsSetting}
+          </label>
+        ))}
       <Button type="submit" className="w-fit" disabled={saving}>{submitLabel}</Button>
     </form>
   );
