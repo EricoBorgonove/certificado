@@ -15,7 +15,7 @@ import { isCourseName } from "../shared/course.js";
 import { formatHours, hasTimes } from "../shared/schedule.js";
 import { isProfileComplete, PROFILE_FIELDS } from "../shared/profile.js";
 import { createTurnstileVerifier } from "./turnstile.js";
-import { buildApprovalEmail, buildCertificateEmail, escapeHtml } from "./email.js";
+import { buildApprovalEmail, buildCertificateEmail, buildSignupNotice, escapeHtml } from "./email.js";
 import { moveId, normalizeFile, normalizeLink, normalizeText, normalizeTitle, sendMaterial } from "./materials.js";
 import { normalizeProfile } from "./profile.js";
 import { CertificateError, createCode, isValidDate, longPeriod, normalizeCode, normalizeCourse, normalizeEmail, normalizeName, normalizeNews, normalizeSignup, normalizeStatus, parseId, parseSignature, parseStudentLine, toAnswer } from "./rules.js";
@@ -187,8 +187,16 @@ export async function buildCertificatesApp({
 
   /** Enters who signed up alone. A self-paced course has no payment: the access, and so the approval, is immediate. */
   async function enter(course, studentId) {
-    await repository.selfEnroll(course.id, studentId);
+    const entered = await repository.selfEnroll(course.id, studentId);
     if (course.self_paced) await repository.approveStudent(studentId);
+    // Not awaited: the sign-up is done, whatever happens to the notice.
+    if (entered) notifySignup(course, studentId).catch((error) => logError(app, error, "Falha ao avisar a nova inscrição"));
+  }
+
+  async function notifySignup(course, studentId) {
+    if (!mailer || !mail.notifyTo) return;
+    const student = await repository.findStudent(studentId);
+    await mailer.sendMail(buildSignupNotice({ course, student, url: `${publicUrl}/admin/cursos/${course.id}`, ...mail }));
   }
 
   app.get("/api/inscricao/:id", async (request, reply) => {
