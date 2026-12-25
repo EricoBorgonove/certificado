@@ -63,7 +63,7 @@ painel; com o e-mail e a senha do aluno, a área dele. As permissões são separ
   troca, entra com a mesma senha; se você troca, ele cria a senha de novo.
 - **Arquivos**: ficam no banco, sem volume no Dokploy, e entram no backup dele. Os tipos aceitos e o limite estão em
   `shared/materials.js`.
-- **Divulgação**: o aluno escolhe receber novidades e ofertas na inscrição, ao completar os dados ou na área dele, em uma caixa separada e opcional, e desliga quando quiser. Em **Alunos**,
+- **Divulgação**: o aluno responde, na inscrição ou no cadastro, se quer receber novidades e ofertas (nada vem marcado), e muda a resposta quando quiser na área dele. Em **Alunos**,
   **Copiar e-mails para divulgação** traz só quem aceitou e confirmou o e-mail.
 - **Campos do cadastro**: a lista e os obrigatórios ficam em `shared/profile.js`.
 - **Privacidade**: o banco guarda os dados pessoais do aluno, que só aparecem para ele e no painel. A página pública mostra o que está no

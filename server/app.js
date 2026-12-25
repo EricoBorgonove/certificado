@@ -16,7 +16,7 @@ import { isProfileComplete, PROFILE_FIELDS } from "../shared/profile.js";
 import { buildApprovalEmail, buildCertificateEmail, escapeHtml } from "./email.js";
 import { normalizeFile, normalizeLink, sendMaterial } from "./materials.js";
 import { normalizeProfile } from "./profile.js";
-import { CertificateError, createCode, isValidDate, longPeriod, normalizeCode, normalizeCourse, normalizeCourseText, normalizeEmail, normalizeName, normalizeSignup, normalizeStatus, parseId, parseSignature, parseStudentLine } from "./rules.js";
+import { CertificateError, createCode, isValidDate, longPeriod, normalizeCode, normalizeCourse, normalizeCourseText, normalizeEmail, normalizeName, normalizeNews, normalizeSignup, normalizeStatus, parseId, parseSignature, parseStudentLine, toAnswer } from "./rules.js";
 
 const MAX_NAMES = 300;
 // Who is in the roll call and can open the materials and the text.
@@ -301,7 +301,8 @@ export async function buildCertificatesApp({
         authenticated: true,
         approved: current.approval === "approved",
         complete: isProfileComplete(current),
-        news: Boolean(current.news_at),
+        // null while the student has not answered.
+        news: toAnswer(current.news),
         nameLocked: courses.some((item) => item.code),
         student: profileOf(current),
         courses,
@@ -323,9 +324,9 @@ export async function buildCertificatesApp({
       if (!isAllowedOrigin(request.headers, { allowedOrigins })) return fail(reply, 403, "ORIGEM_INVALIDA");
       const current = await students.read(request);
       if (!current) return fail(reply, 401, "NAO_AUTENTICADO");
-      const wanted = request.body?.news === true;
-      // The first date stays: it is the record of the consent.
-      if (wanted !== Boolean(current.news_at)) await repository.setNews(current.id, wanted ? dbNow() : null);
+      const news = normalizeNews(request.body?.news);
+      // Repeating the answer keeps the first date: it is the record of the consent.
+      if (news !== toAnswer(current.news)) await repository.setNews(current.id, news, dbNow());
       return { ok: true };
     });
 
@@ -351,6 +352,7 @@ export async function buildCertificatesApp({
       const name = normalizeName(request.body?.name);
       if (current.cpf && profile.cpf !== current.cpf) throw new CertificateError("CPF_BLOQUEADO", 409, "cpf");
       if (!current.accepted_at && request.body?.accepted !== true) throw new CertificateError("ACEITE_OBRIGATORIO", 400, "accepted");
+      const news = current.news === null ? normalizeNews(request.body?.news) : null;
       if (name !== current.name) {
         // The name is printed on the certificates already issued.
         const issued = (await repository.listStudentCourses(current.id)).some((item) => item.code);
@@ -359,7 +361,7 @@ export async function buildCertificatesApp({
       }
       await repository.updateProfile(current.id, profile);
       if (!current.accepted_at) await repository.setAccepted(current.id, dbNow());
-      if (request.body?.news === true && !current.news_at) await repository.setNews(current.id, dbNow());
+      if (news !== null) await repository.setNews(current.id, news, dbNow());
       return { ok: true };
     });
 
@@ -370,8 +372,8 @@ export async function buildCertificatesApp({
       if (!current) return fail(reply, 401, "NAO_AUTENTICADO");
       const course = await findOpenCourse(request.body?.courseId);
       if (!course) throw new CertificateError("INSCRICAO_FECHADA", 409);
+      if (current.news === null) await repository.setNews(current.id, normalizeNews(request.body?.news), dbNow());
       await enter(course, current.id);
-      if (request.body?.news === true && !current.news_at) await repository.setNews(current.id, dbNow());
       return { ok: true };
     });
 
@@ -431,7 +433,7 @@ export async function buildCertificatesApp({
           has_password: item.has_password,
           approval: item.approval,
           complete: isProfileComplete(item),
-          news: Boolean(item.news_at && item.has_password),
+          news: Boolean(item.news && item.has_password),
           courses: item.courses,
         })),
       });
@@ -654,7 +656,7 @@ export async function buildCertificatesApp({
 
       routes.get("/alunos/:id", async (request) => {
         const student = await studentOf(request.params.id);
-        return { ok: true, student: { ...profileOf(student), id: student.id, news: Boolean(student.news_at), has_password: student.has_password, approval: student.approval } };
+        return { ok: true, student: { ...profileOf(student), id: student.id, news: Boolean(student.news), has_password: student.has_password, approval: student.approval } };
       });
 
       routes.post("/alunos/:id/aprovar", async (request) => {
@@ -677,7 +679,7 @@ export async function buildCertificatesApp({
         await repository.updateProfile(student.id, profile);
         // Without the field, the student's own choice stays.
         const { news } = request.body;
-        if (typeof news === "boolean" && news !== Boolean(student.news_at)) await repository.setNews(student.id, news ? dbNow() : null);
+        if (typeof news === "boolean" && news !== toAnswer(student.news)) await repository.setNews(student.id, news, dbNow());
         // The record is saved either way; the panel says whether the code went out.
         const codeSent = emailChanged && (await invite(request, { ...student, ...input }, "changed").then(() => true, () => false));
         return { ok: true, emailChanged, codeSent };

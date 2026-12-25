@@ -149,7 +149,7 @@ export function createMemoryCertificates() {
       return copy(students.find((item) => item.email && item.email === email));
     },
     async insertStudent({ name, email, approval = "approved" }) {
-      students.push({ id: nextId, name, email, approval, password_hash: null, accepted_at: null, news_at: null });
+      students.push({ id: nextId, name, email, approval, password_hash: null, accepted_at: null, news: null });
       return nextId++;
     },
     async updateStudent(id, { name, email }) {
@@ -161,8 +161,8 @@ export function createMemoryCertificates() {
     async setAccepted(id, acceptedAt) {
       student(id).accepted_at = acceptedAt;
     },
-    async setNews(id, newsAt) {
-      student(id).news_at = newsAt;
+    async setNews(id, news) {
+      student(id).news = news ? 1 : 0;
     },
     async approveStudent(id) {
       student(id).approval = "approved";
@@ -188,7 +188,7 @@ export function createMemoryCertificates() {
           return { ...item, course: course.name, event_date: course.event_date, end_date: listed(course).end_date, place: course.place, hours: course.hours, self_paced: course.self_paced, has_text: course.text ? 1 : 0 };
         });
     },
-    async savePasswordToken({ tokenHash, studentId, courseId = null, news = false, newEmail = null, expiresAtMs }) {
+    async savePasswordToken({ tokenHash, studentId, courseId = null, news = null, newEmail = null, expiresAtMs }) {
       passwordTokens.set(tokenHash, { studentId, courseId, news, newEmail, expiresAtMs });
     },
     async takePasswordToken(tokenHash, nowMs) {

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { Button, Field, Notice, PageTemplate, Panel, Toast } from "@borgonove/ui";
-import NewsChoice from "../NewsChoice";
+import NewsQuestion from "../NewsQuestion";
 import { formatHours, hasTimes } from "../../shared/schedule";
 import { studentApi } from "../studentApi";
 import { formatFullDate, useText, useTitle, whatsappUrl } from "../text";
@@ -18,7 +18,7 @@ async function loadPage(id) {
     failed: !course.ok && course.error !== "INSCRICAO_FECHADA",
     course: course.ok ? course.course : null,
     student: area.authenticated ? area.student : null,
-    news: Boolean(area.news),
+    askNews: !area.authenticated || area.news === null,
     enrolled: Boolean(area.courses?.some((item) => item.courseId === course.course?.id)),
   };
 }
@@ -56,7 +56,7 @@ export default function Inscricao() {
   const [page, setPage] = useState();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
-  const [news, setNews] = useState(false);
+  const [news, setNews] = useState(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const { hash } = useLocation();
@@ -124,7 +124,7 @@ export default function Inscricao() {
               </>
             )}
             {page.student && !page.enrolled && <p className="ui-muted">{t.enrollAs(page.student.name, page.student.email)}</p>}
-            {!page.enrolled && !page.news && <NewsChoice checked={news} onChange={setNews} />}
+            {!page.enrolled && page.askNews && <NewsQuestion value={news} onChange={setNews} />}
             <div className="ui-actions">
               {page.enrolled ? <Button to="/aluno">{t.openArea}</Button> : <Button type="submit" disabled={busy}>{t.enroll}</Button>}
               {!page.student && <Button to="/entrar" state={{ studentPage: `/inscricao/${course.id}` }} variant="secondary">{t.haveAccount}</Button>}

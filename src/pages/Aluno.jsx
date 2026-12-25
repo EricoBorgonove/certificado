@@ -3,7 +3,7 @@ import { Navigate } from "react-router-dom";
 import { Badge, Button, EmptyState, Notice, PageTemplate, Panel, Toast } from "@borgonove/ui";
 import EmailChange from "../EmailChange";
 import MaterialList from "../MaterialList";
-import NewsChoice from "../NewsChoice";
+import NewsQuestion from "../NewsQuestion";
 import { formatHours } from "../../shared/schedule";
 import ProfileForm from "../ProfileForm";
 import { studentApi } from "../studentApi";
@@ -161,7 +161,7 @@ export default function Aluno() {
   const profile = (!area.complete || editing) && (
     <Panel title={area.complete ? t.myData : t.completeTitle}>
       {!area.complete && <p className="ui-muted">{t.completeText}</p>}
-      <ProfileForm student={area.student} askNews={!area.student.accepted_at && !area.news} nameLocked={area.nameLocked} emailHint={editing ? t.emailBelow : undefined} submitLabel={t.saveProfile} onSave={saveProfile} />
+      <ProfileForm student={area.student} askNews={area.news === null} nameLocked={area.nameLocked} emailHint={editing ? t.emailBelow : undefined} submitLabel={t.saveProfile} onSave={saveProfile} />
       {editing && <Button variant="secondary" className="w-fit" onClick={() => setEditing(false)}>{t.cancel}</Button>}
     </Panel>
   );
@@ -186,8 +186,8 @@ export default function Aluno() {
       {area.approved && area.courses.length === 0 && <EmptyState title={t.noCourses} description={t.noCoursesText} />}
       {area.courses.map((item) => <CourseCard key={item.id} item={item} />)}
       {coursesFirst && profile}
-      {/* Until the details are saved, the choice is in their form. */}
-      {(area.complete || area.news) && <NewsChoice checked={area.news} onChange={changeNews} />}
+      {/* While the form of the details is open, the first answer is in it. */}
+      {(area.news !== null || !profile) && <Panel><NewsQuestion value={area.news} onChange={changeNews} /></Panel>}
     </PageTemplate>
   );
 }

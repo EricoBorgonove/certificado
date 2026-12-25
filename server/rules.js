@@ -166,6 +166,17 @@ export function parseStudentLine(line) {
   return { name: normalizeName(name), email: normalizeEmail(found) };
 }
 
+/** The answer about receiving news, which has to be given by the student. */
+export function normalizeNews(value) {
+  if (typeof value !== "boolean") throw new CertificateError("NOVIDADES_OBRIGATORIO", 400, "news");
+  return value;
+}
+
+/** The stored answer as true, false or, when it was not asked yet, null. */
+export function toAnswer(stored) {
+  return stored === null || stored === undefined ? null : Boolean(stored);
+}
+
 export function normalizeStatus(value) {
   if (!["pending", "enrolled", "canceled", "finished"].includes(value)) throw new CertificateError("SITUACAO_INVALIDA", 400, "status");
   return value;

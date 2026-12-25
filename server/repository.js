@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import { PROFILE_FIELDS } from "../shared/profile.js";
+import { toAnswer } from "./rules.js";
 
 const SCHEMA = new URL("./schema.sql", import.meta.url);
 
@@ -21,7 +22,8 @@ const STUDENT_COLUMNS = {
   approval: "ENUM('approved', 'waiting') NOT NULL DEFAULT 'approved'",
   // When the student agreed to the use of the data.
   accepted_at: "DATETIME NULL",
-  // When the student chose to receive news about other courses. NULL: does not want it.
+  // Whether the student wants news about other courses, and when they answered. NULL: not asked yet.
+  news: "TINYINT(1) NULL",
   news_at: "DATETIME NULL",
   cpf: "CHAR(11) NULL",
   birth_date: "DATE NULL",
@@ -63,8 +65,8 @@ const COURSE_HOME_COLUMNS = {
 const TOKEN_COLUMNS = {
   // The course chosen on the sign-up page: whoever uses the code enters it.
   course_id: "INT UNSIGNED NULL",
-  // The news were chosen on the sign-up form: they count once the e-mail is confirmed.
-  news: "TINYINT(1) NOT NULL DEFAULT 0",
+  // The answer about news on the sign-up form: it counts once the e-mail is confirmed.
+  news: "TINYINT(1) NULL",
   // Set on the codes that confirm a new e-mail: those never create a password.
   new_email: "VARCHAR(254) NULL",
 };
@@ -186,7 +188,7 @@ const COURSE_COLUMNS = `c.id, ${END_DATE}, ${[...COURSE_FIELDS, ...SIGNUP_FIELDS
 const CHUNK_BYTES = 512 * 1024;
 const MATERIAL = "SELECT id, course_id, title, url, file_name, file_size, created_at FROM cert_materials";
 const PROFILE_KEYS = PROFILE_FIELDS.map((field) => field.key);
-const STUDENT = `SELECT id, name, email, password_hash IS NOT NULL AS has_password, approval, accepted_at, news_at, ${PROFILE_KEYS.join(", ")}
+const STUDENT = `SELECT id, name, email, password_hash IS NOT NULL AS has_password, approval, accepted_at, news, ${PROFILE_KEYS.join(", ")}
   FROM cert_students`;
 const PARTICIPANTS = `SELECT p.id, p.course_id, p.student_id, s.name, s.email, s.password_hash IS NOT NULL AS has_password,
   p.status, p.code, p.issued_at, p.revoked_at, p.emailed_at
@@ -471,9 +473,8 @@ export function createCertificateRepository(pool) {
       await rows("UPDATE cert_students SET accepted_at = ? WHERE id = ?", [acceptedAt, id]);
     },
 
-    /** `newsAt`: when the student agreed, or null to stop. */
-    async setNews(id, newsAt) {
-      await rows("UPDATE cert_students SET news_at = ? WHERE id = ?", [newsAt, id]);
+    async setNews(id, news, answeredAt) {
+      await rows("UPDATE cert_students SET news = ?, news_at = ? WHERE id = ?", [news ? 1 : 0, answeredAt, id]);
     },
 
     async approveStudent(id) {
@@ -509,12 +510,12 @@ export function createCertificateRepository(pool) {
       );
     },
 
-    async savePasswordToken({ tokenHash, studentId, courseId = null, news = false, newEmail = null, expiresAtMs }) {
+    async savePasswordToken({ tokenHash, studentId, courseId = null, news = null, newEmail = null, expiresAtMs }) {
       await rows("INSERT INTO cert_password_tokens (token_hash, student_id, course_id, news, new_email, expires_at_ms) VALUES (?, ?, ?, ?, ?, ?)", [
         tokenHash,
         studentId,
         courseId,
-        news ? 1 : 0,
+        news,
         newEmail,
         expiresAtMs,
       ]);
@@ -539,7 +540,7 @@ export function createCertificateRepository(pool) {
       ]);
       if (!token) return null;
       const result = await rows("DELETE FROM cert_password_tokens WHERE token_hash = ?", [tokenHash]);
-      return result.affectedRows > 0 ? { studentId: token.student_id, courseId: token.course_id, news: Boolean(token.news) } : null;
+      return result.affectedRows > 0 ? { studentId: token.student_id, courseId: token.course_id, news: toAnswer(token.news) } : null;
     },
 
     async createStudentSession({ idHash, studentId, expiresAtMs }) {

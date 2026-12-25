@@ -1,7 +1,7 @@
 import { useId, useState } from "react";
 import { AppLink, Button, Field, Toast } from "@borgonove/ui";
 import { formatValue, PROFILE_FIELDS } from "../shared/profile";
-import NewsChoice from "./NewsChoice";
+import NewsQuestion from "./NewsQuestion";
 import { useText } from "./text";
 
 /**
@@ -18,7 +18,7 @@ export default function ProfileForm({ student = {}, forAdmin = false, nameLocked
     ...Object.fromEntries(PROFILE_FIELDS.map(({ key, kind }) => [key, formatValue(kind, student[key])])),
   }));
   const [accepted, setAccepted] = useState(Boolean(student.accepted_at));
-  const [news, setNews] = useState(false);
+  const [news, setNews] = useState(null);
   const [failure, setFailure] = useState(null);
   const [saving, setSaving] = useState(false);
 
@@ -76,7 +76,7 @@ export default function ProfileForm({ student = {}, forAdmin = false, nameLocked
           </label>
         </div>
       )}
-      {askNews && <NewsChoice checked={news} onChange={setNews} />}
+      {askNews && <NewsQuestion value={news} onChange={setNews} />}
       <Button type="submit" className="w-fit" disabled={saving}>{submitLabel}</Button>
     </form>
   );

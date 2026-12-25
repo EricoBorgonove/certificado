@@ -2,7 +2,7 @@ import { hashPassword, hashToken, randomToken, verifyPassword } from "./auth.js"
 import { fail } from "./adminAuth.js";
 import { buildAccessEmail } from "./email.js";
 import { createRateLimiter } from "./rateLimit.js";
-import { CertificateError, createAccessCode, normalizeAccessCode, normalizeEmail, normalizeName, normalizePassword } from "./rules.js";
+import { CertificateError, createAccessCode, normalizeAccessCode, normalizeEmail, normalizeName, normalizeNews, normalizePassword } from "./rules.js";
 import { isAllowedOrigin } from "./security.js";
 
 // Its own cookie and tables: a student session never opens the admin.
@@ -110,11 +110,12 @@ export function registerStudentPassword(app, options) {
     const name = normalizeName(request.body?.name);
     const email = normalizeEmail(request.body?.email);
     if (!email) throw new CertificateError("CAMPO_OBRIGATORIO", 400, "email");
+    const news = normalizeNews(request.body?.news);
     const wantsCourse = request.body?.courseId !== undefined;
     const course = wantsCourse ? await findOpenCourse(request.body.courseId) : null;
     if (wantsCourse && !course) throw new CertificateError("INSCRICAO_FECHADA", 409);
     if (!signupsByIp.hit(request.ip) || !requestsByEmail.hit(email)) throw new CertificateError("MUITAS_TENTATIVAS", 429);
-    const chosen = { courseId: course?.id, news: request.body?.news === true };
+    const chosen = { courseId: course?.id, news };
     // Whoever is already registered gets the code of the password instead.
     const known = await repository.findStudentByEmail(email);
     const send = async () => {
@@ -139,7 +140,7 @@ export function registerStudentPassword(app, options) {
     // Only now the e-mail is confirmed. The sign-up may have closed meanwhile.
     const course = courseId ? await findOpenCourse(courseId) : null;
     if (course) await enter(course, studentId);
-    if (news) await repository.setNews(studentId, dbNow());
+    if (news !== null) await repository.setNews(studentId, news, dbNow());
     await students.open(reply, studentId);
     return { ok: true };
   });
