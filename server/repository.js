@@ -377,14 +377,16 @@ export function createCertificateRepository(pool) {
     /**
      * Enters who signed up alone: pre-enrolled or, in a self-paced course,
      * enrolled right away. Whoever is already in the course stays as they are.
+     * Resolves to false when nothing changed.
      */
     async selfEnroll(courseId, studentId) {
-      await rows(
+      const result = await rows(
         `INSERT INTO cert_participants (course_id, student_id, status)
         SELECT c.id, ?, IF(c.self_paced, 'enrolled', 'pending') FROM cert_courses c
         WHERE c.id = ? AND NOT EXISTS (SELECT 1 FROM cert_participants p WHERE p.course_id = ? AND p.student_id = ?)`,
         [studentId, courseId, courseId, studentId],
       );
+      return result.affectedRows > 0;
     },
 
     async setStatus(id, status) {
