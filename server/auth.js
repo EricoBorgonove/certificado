@@ -50,8 +50,10 @@ export function safeEqual(a, b) {
 }
 
 /**
- * Counts failed logins per key (IP, username). After `limit` failures the
- * key is blocked until the window that started with the first failure ends.
+ * Counts failed logins per key (IP, user). After `limit` failures the key is
+ * blocked until the window that started with the first failure ends. The login
+ * counts the attempt before checking the password and takes it back when it
+ * was right: requests sent at the same time cannot get past the limit.
  */
 export function createLoginThrottle({ limit = 5, windowMs = 15 * 60 * 1000, now = Date.now } = {}) {
   const failures = new Map();
@@ -76,6 +78,10 @@ export function createLoginThrottle({ limit = 5, windowMs = 15 * 60 * 1000, now 
       if (failures.size > 10_000) {
         for (const [name, value] of failures) if (value.resetAt <= now()) failures.delete(name);
       }
+    },
+    undo(key) {
+      const current = entry(key);
+      if (current && current.count > 0) current.count -= 1;
     },
     clear(key) {
       failures.delete(key);
