@@ -2,7 +2,7 @@ import { hashPassword, hashToken, randomToken, verifyPassword } from "./auth.js"
 import { fail } from "./adminAuth.js";
 import { buildAccessEmail } from "./email.js";
 import { createRateLimiter } from "./rateLimit.js";
-import { CertificateError, createAccessCode, normalizeAccessCode, normalizeEmail, normalizeName, normalizePassword } from "./rules.js";
+import { CertificateError, createAccessCode, normalizeAccessCode, normalizeEmail, normalizeName, normalizeNews, normalizePassword, toAnswer } from "./rules.js";
 import { isAllowedOrigin } from "./security.js";
 
 // Its own cookie and tables: a student session never opens the admin.
@@ -65,6 +65,8 @@ export function registerStudentPassword(app, options) {
     findOpenCourse,
     // Enters the student in the course.
     enter,
+    // Records the authorization to use the data and the answer about the news.
+    recordConsent,
     logError,
   } = options;
   const requestsByIp = createRateLimiter({ ...requestIpLimit, now });
@@ -74,9 +76,9 @@ export function registerStudentPassword(app, options) {
 
   const changesByStudent = createRateLimiter({ ...requestEmailLimit, now });
 
-  async function sendCode(student, kind, { validity, validityMs }, { courseId, newEmail } = {}) {
+  async function sendCode(student, kind, { validity, validityMs }, { courseId, newEmail, news } = {}) {
     const code = createAccessCode();
-    await repository.savePasswordToken({ tokenHash: hashToken(normalizeAccessCode(code)), studentId: student.id, courseId, newEmail, expiresAtMs: now() + validityMs });
+    await repository.savePasswordToken({ tokenHash: hashToken(normalizeAccessCode(code)), studentId: student.id, courseId, newEmail, news, expiresAtMs: now() + validityMs });
     // After "#" the code does not reach server logs.
     const url = newEmail ? `${publicUrl}/aluno` : `${publicUrl}/senha#${code}`;
     await mailer.sendMail(buildAccessEmail({ kind, name: student.name, email: newEmail ?? student.email, code, url, validity, ...mail }));
@@ -105,7 +107,8 @@ export function registerStudentPassword(app, options) {
 
   /**
    * Sign-up by the student: waits for the admin's approval. With courseId,
-   * from the page of a course, using the code also enters it.
+   * from the page of a course, using the code also enters it. A self-paced
+   * course asks only for name and e-mail, so the consent is given here.
    */
   app.post(`${STUDENT_PATH}/cadastro/novo`, { preHandler: originGuard }, async (request) => {
     if (!mailer) throw new CertificateError("EMAIL_DESLIGADO", 503);
@@ -115,9 +118,11 @@ export function registerStudentPassword(app, options) {
     const wantsCourse = request.body?.courseId !== undefined;
     const course = wantsCourse ? await findOpenCourse(request.body.courseId) : null;
     if (wantsCourse && !course) throw new CertificateError("INSCRICAO_FECHADA", 409);
+    if (course?.self_paced && request.body?.accepted !== true) throw new CertificateError("ACEITE_OBRIGATORIO", 400, "accepted");
+    const news = course?.self_paced ? normalizeNews(request.body?.news) : undefined;
     await requireHuman(request);
     if (!signupsByIp.hit(request.ip) || !requestsByEmail.hit(email)) throw new CertificateError("MUITAS_TENTATIVAS", 429);
-    const chosen = { courseId: course?.id };
+    const chosen = { courseId: course?.id, news };
     // Whoever is already registered gets the code of the password instead.
     const known = await repository.findStudentByEmail(email);
     const send = async () => {
@@ -135,11 +140,13 @@ export function registerStudentPassword(app, options) {
     const password = normalizePassword(request.body?.password);
     const token = await repository.takePasswordToken(hashToken(normalizeAccessCode(request.body?.code)), now());
     if (!token) throw new CertificateError("CODIGO_INVALIDO", 410, "code");
-    const { studentId, courseId } = token;
+    const { studentId, courseId, news } = token;
     await repository.setStudentPassword(studentId, await hashPassword(password));
     // Ends other sessions and codes: whoever knew the old password is out.
     await repository.clearStudentAccess(studentId);
-    // Only now the e-mail is confirmed. The sign-up may have closed meanwhile.
+    // Only now the e-mail is confirmed.
+    if (toAnswer(news) !== null) await recordConsent(studentId, toAnswer(news));
+    // The sign-up may have closed meanwhile.
     const course = courseId ? await findOpenCourse(courseId) : null;
     if (course) await enter(course, studentId);
     await students.open(reply, studentId);

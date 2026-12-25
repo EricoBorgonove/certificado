@@ -193,6 +193,13 @@ export async function buildCertificatesApp({
     if (entered) notifySignup(course, studentId).catch((error) => logError(app, error, "Falha ao avisar a nova inscrição"));
   }
 
+  /** The consent of who signed up alone. What the student had already answered stays. */
+  async function recordConsent(studentId, news) {
+    const current = await repository.findStudent(studentId);
+    if (!current.accepted_at) await repository.setAccepted(studentId, dbNow());
+    if (toAnswer(current.news) === null) await repository.setNews(studentId, news, dbNow());
+  }
+
   async function notifySignup(course, studentId) {
     if (!mailer || !mail.notifyTo) return;
     const student = await repository.findStudent(studentId);
@@ -274,6 +281,7 @@ export async function buildCertificatesApp({
       requireHuman,
       findOpenCourse,
       enter,
+      recordConsent,
       logError,
       ...student,
     });
@@ -396,6 +404,17 @@ export async function buildCertificatesApp({
       if (!current.accepted_at) await repository.setAccepted(current.id, dbNow());
       // Repeating the answer keeps the first date: it is the record of the consent.
       if (news !== null && news !== toAnswer(current.news)) await repository.setNews(current.id, news, dbNow());
+      return { ok: true };
+    });
+
+    /** Changes the answer alone: who has not completed the record can also cancel. */
+    scope.put("/api/aluno/novidades", async (request, reply) => {
+      if (!isAllowedOrigin(request.headers, { allowedOrigins })) return fail(reply, 403, "ORIGEM_INVALIDA");
+      const current = await students.read(request);
+      if (!current) return fail(reply, 401, "NAO_AUTENTICADO");
+      const news = normalizeNews(request.body?.news);
+      if (!current.accepted_at) throw new CertificateError("ACEITE_OBRIGATORIO", 409, "accepted");
+      if (news !== toAnswer(current.news)) await repository.setNews(current.id, news, dbNow());
       return { ok: true };
     });
 

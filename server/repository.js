@@ -75,6 +75,9 @@ const TOKEN_COLUMNS = {
   course_id: "INT UNSIGNED NULL",
   // Set on the codes that confirm a new e-mail: those never create a password.
   new_email: "VARCHAR(254) NULL",
+  // The answer about the news given in the sign-up of a self-paced course, with the use of the data
+  // authorized. It only reaches the student when the code is used, which proves whose e-mail it is.
+  news: "TINYINT(1) NULL",
 };
 
 async function addColumns(pool, table, wanted) {
@@ -627,12 +630,13 @@ export function createCertificateRepository(pool) {
       );
     },
 
-    async savePasswordToken({ tokenHash, studentId, courseId = null, newEmail = null, expiresAtMs }) {
-      await rows("INSERT INTO cert_password_tokens (token_hash, student_id, course_id, new_email, expires_at_ms) VALUES (?, ?, ?, ?, ?)", [
+    async savePasswordToken({ tokenHash, studentId, courseId = null, newEmail = null, news = null, expiresAtMs }) {
+      await rows("INSERT INTO cert_password_tokens (token_hash, student_id, course_id, new_email, news, expires_at_ms) VALUES (?, ?, ?, ?, ?, ?)", [
         tokenHash,
         studentId,
         courseId,
         newEmail,
+        news,
         expiresAtMs,
       ]);
     },
@@ -650,13 +654,13 @@ export function createCertificateRepository(pool) {
 
     /** Uses up the link: only the request that deletes it gets the student and the course, if any. */
     async takePasswordToken(tokenHash, nowMs) {
-      const [token] = await rows("SELECT student_id, course_id FROM cert_password_tokens WHERE token_hash = ? AND new_email IS NULL AND expires_at_ms > ?", [
+      const [token] = await rows("SELECT student_id, course_id, news FROM cert_password_tokens WHERE token_hash = ? AND new_email IS NULL AND expires_at_ms > ?", [
         tokenHash,
         nowMs,
       ]);
       if (!token) return null;
       const result = await rows("DELETE FROM cert_password_tokens WHERE token_hash = ?", [tokenHash]);
-      return result.affectedRows > 0 ? { studentId: token.student_id, courseId: token.course_id } : null;
+      return result.affectedRows > 0 ? { studentId: token.student_id, courseId: token.course_id, news: token.news } : null;
     },
 
     async createStudentSession({ idHash, studentId, expiresAtMs }) {

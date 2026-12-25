@@ -611,8 +611,8 @@ describe("API", () => {
     assert.equal((await student("POST", "/inscricao", { courseId: course.id }, caio)).json().error, "INSCRICAO_FECHADA");
   });
 
-  async function signUp(courseId, name, email) {
-    await student("POST", "/cadastro/novo", { name, email, courseId });
+  async function signUp(courseId, name, email, answers) {
+    assert.equal((await student("POST", "/cadastro/novo", { name, email, courseId, ...answers })).statusCode, 200);
     await new Promise((resolve) => setImmediate(resolve));
     const code = mailer.sent.at(-1).text.match(/Código: (\S+)/)[1];
     return { cookie: cookieOf(await student("POST", "/senha", { code, password: "senha-do-aluno" })) };
@@ -661,9 +661,9 @@ describe("API", () => {
 
     const section = await addSection(course.id);
     const file = (await upload(section, "aula.pdf", "%PDF-1")).json().sections[0].items[0];
-    const ana = await signUp(course.id, "Ana Souza", "ana@exemplo.com");
+    const ana = await signUp(course.id, "Ana Souza", "ana@exemplo.com", { accepted: true, news: false });
     const area = (await student("GET", "", undefined, ana)).json();
-    assert.deepEqual([area.approved, area.news, area.courses[0].status, area.courses[0].selfPaced, area.courses[0].hasContent], [true, null, "enrolled", true, true]);
+    assert.deepEqual([area.approved, area.news, area.courses[0].status, area.courses[0].selfPaced, area.courses[0].hasContent], [true, false, "enrolled", true, true]);
     assert.equal((await student("GET", `/materiais/${file.id}`, undefined, ana)).statusCode, 200);
 
     for (const [method, path, body] of [["PUT", "chamada", { date: "2027-01-08", present: [] }], ["POST", "finalizar"], ["POST", "emitir"], ["GET", "previa.pdf"], ["PUT", "assinatura", { png: PNG }], ["POST", "email-teste", { email: "a@exemplo.com" }]]) {
@@ -747,9 +747,34 @@ describe("API", () => {
     assert.deepEqual((await call("GET", `cursos/${course.id}`)).json().content, { sections: 1, items: 1 });
   });
 
-  test("novidades: respondida uma vez, com a autorização dos dados, e alterada em Meus dados", async () => {
+  test("curso livre: autorização e novidades na inscrição, valendo só depois do código e sem trocar a resposta anterior", async () => {
     const { course } = (await call("POST", "cursos", { self_paced: true, name: "Python livre" })).json();
     await call("PUT", `cursos/${course.id}/inscricao`, { signup_open: true });
+    const ask = (answers) => student("POST", "/cadastro/novo", { name: "Ana Souza", email: "ana@exemplo.com", courseId: course.id, ...answers });
+    assert.deepEqual([(await ask({ news: true })).json().error, (await ask({ accepted: true })).json().error], ["ACEITE_OBRIGATORIO", "NOVIDADES_OBRIGATORIO"]);
+    assert.equal(mailer.sent.length, 0);
+
+    // Anyone can type the address of another person: without the code nothing is recorded.
+    assert.equal((await ask({ accepted: true, news: true })).statusCode, 200);
+    const recorded = async () => (await call("GET", "alunos")).json().students[0].news;
+    assert.equal(await recorded(), false);
+    const ana = await signUp(course.id, "Ana Souza", "ana@exemplo.com", { accepted: true, news: true });
+    assert.equal(await recorded(), true);
+    const area = (await student("GET", "", undefined, ana)).json();
+    assert.deepEqual([area.complete, area.news, Boolean(area.student.accepted_at)], [false, true, true]);
+
+    // Cancels without phone and CPF, and signing up again does not undo it.
+    assert.equal((await student("PUT", "/novidades", { news: false })).statusCode, 401);
+    assert.equal((await student("PUT", "/novidades", {}, ana)).json().error, "NOVIDADES_OBRIGATORIO");
+    assert.equal((await student("PUT", "/novidades", { news: false }, ana)).statusCode, 200);
+    assert.equal(await recorded(), false);
+    await signUp(course.id, "Ana Souza", "ana@exemplo.com", { accepted: true, news: true });
+    assert.equal(await recorded(), false);
+  });
+
+  test("novidades: no curso com data, respondida uma vez, com a autorização dos dados, e alterada em Meus dados", async () => {
+    const { course } = (await call("POST", "cursos", { ...COURSE, days: NEXT_DAYS })).json();
+    await call("PUT", `cursos/${course.id}/inscricao`, SIGNUP);
     const accepting = async () => (await call("GET", "alunos")).json().students.filter((item) => item.news).map((item) => item.email);
     // Neither the sign-up of the course nor the password asks.
     const ana = await signUp(course.id, "Ana Souza", "ana@exemplo.com");
