@@ -10,7 +10,7 @@ const FIELDS = [
 ];
 
 /** Opens and closes the public sign-up page of the course. */
-export default function SignupSettings({ course, days, publicUrl, busy, run, setNotice }) {
+export default function SignupSettings({ course, days, started, publicUrl, busy, run, setNotice }) {
   const [form, setForm] = useState(() => ({
     signup_open: Boolean(course.signup_open),
     ...Object.fromEntries(FIELDS.map(({ key }) => [key, course[key]])),
@@ -19,16 +19,23 @@ export default function SignupSettings({ course, days, publicUrl, busy, run, set
   const hidden = Boolean(course.hidden);
   const filled = Boolean((course.schedule || hasTimes(days)) && course.address && course.price);
 
+  let homeStatus = "O curso aparece na página inicial do site até a data dele.";
+  if (started) homeStatus = "O primeiro dia do curso já passou: ele não aparece na página inicial do site e a inscrição está fechada. Para voltar, mude os dias em Dados do curso.";
+  else if (hidden) homeStatus = "Oculto: o curso não aparece na página inicial do site. O link da inscrição continua valendo.";
+  else if (!filled) homeStatus = "Para aparecer na página inicial do site, preencha os horários dos dias, o local e o preço e salve.";
+
   const toggleHome = () =>
-    run(`cursos/${course.id}/visibilidade`, { method: "PUT", body: { hidden: !hidden } }, () =>
-      hidden ? "O curso voltou para a página inicial do site." : "Curso oculto da página inicial do site.",
-    );
+    run(`cursos/${course.id}/visibilidade`, { method: "PUT", body: { hidden: !hidden } }, () => {
+      if (!hidden) return "Curso oculto da página inicial do site.";
+      return started ? "O curso não está mais oculto, mas o primeiro dia dele já passou." : "O curso voltou para a página inicial do site.";
+    });
 
   async function save(event) {
     event.preventDefault();
-    await run(`cursos/${course.id}/inscricao`, { method: "PUT", body: form }, (data) =>
-      data.course.signup_open ? "Inscrições abertas. O link já pode ser divulgado." : "Dados salvos. As inscrições estão fechadas.",
-    );
+    await run(`cursos/${course.id}/inscricao`, { method: "PUT", body: form }, (data) => {
+      if (!data.course.signup_open) return "Dados salvos. As inscrições estão fechadas.";
+      return started ? "Dados salvos. A inscrição continua fechada, porque o primeiro dia do curso já passou." : "Inscrições abertas. O link já pode ser divulgado.";
+    });
   }
 
   async function copyLink() {
@@ -66,8 +73,7 @@ export default function SignupSettings({ course, days, publicUrl, busy, run, set
       <div className="ui-actions border-t border-slate-700 pt-5">
         <Button variant="secondary" disabled={busy} onClick={toggleHome}>{hidden ? "Mostrar na página inicial" : "Ocultar da página inicial"}</Button>
         <p className="ui-muted">
-          {hidden && "Oculto: o curso não aparece na página inicial do site. O link da inscrição continua valendo."}
-          {!hidden && (filled ? "O curso aparece na página inicial do site até a data dele." : "Para aparecer na página inicial do site, preencha os horários dos dias, o local e o preço e salve.")}
+          {homeStatus}
         </p>
       </div>
     </Panel>
