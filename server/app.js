@@ -253,7 +253,6 @@ export async function buildCertificatesApp({
       now,
       findOpenCourse,
       enter,
-      dbNow,
       logError,
       ...student,
     });
@@ -348,17 +347,6 @@ export async function buildCertificatesApp({
       return { ok: true, title: material.title, text: await repository.findText(material.id) };
     });
 
-    /** News about other courses: the student turns them on and off. */
-    scope.put("/api/aluno/novidades", async (request, reply) => {
-      if (!isAllowedOrigin(request.headers, { allowedOrigins })) return fail(reply, 403, "ORIGEM_INVALIDA");
-      const current = await students.read(request);
-      if (!current) return fail(reply, 401, "NAO_AUTENTICADO");
-      const news = normalizeNews(request.body?.news);
-      // Repeating the answer keeps the first date: it is the record of the consent.
-      if (news !== toAnswer(current.news)) await repository.setNews(current.id, news, dbNow());
-      return { ok: true };
-    });
-
     scope.get("/api/aluno/materiais/:id", async (request, reply) => {
       const material = await openMaterialOf(request);
       if (!material.file_name) throw new CertificateError("MATERIAL_NAO_ENCONTRADO", 404);
@@ -374,6 +362,9 @@ export async function buildCertificatesApp({
       const name = normalizeName(request.body?.name);
       if (current.cpf && profile.cpf !== current.cpf) throw new CertificateError("CPF_BLOQUEADO", 409, "cpf");
       if (!current.accepted_at && request.body?.accepted !== true) throw new CertificateError("ACEITE_OBRIGATORIO", 400, "accepted");
+      // Asked once, with the consent; later the student may change the answer here.
+      const firstAnswer = !current.accepted_at && current.news === null;
+      const news = firstAnswer || request.body?.news !== undefined ? normalizeNews(request.body?.news) : null;
       if (name !== current.name) {
         // The name is printed on the certificates already issued.
         const issued = (await repository.listStudentCourses(current.id)).some((item) => item.code);
@@ -382,6 +373,8 @@ export async function buildCertificatesApp({
       }
       await repository.updateProfile(current.id, profile);
       if (!current.accepted_at) await repository.setAccepted(current.id, dbNow());
+      // Repeating the answer keeps the first date: it is the record of the consent.
+      if (news !== null && news !== toAnswer(current.news)) await repository.setNews(current.id, news, dbNow());
       return { ok: true };
     });
 

@@ -2,7 +2,7 @@ import { hashPassword, hashToken, randomToken, verifyPassword } from "./auth.js"
 import { fail } from "./adminAuth.js";
 import { buildAccessEmail } from "./email.js";
 import { createRateLimiter } from "./rateLimit.js";
-import { CertificateError, createAccessCode, normalizeAccessCode, normalizeEmail, normalizeName, normalizeNews, normalizePassword } from "./rules.js";
+import { CertificateError, createAccessCode, normalizeAccessCode, normalizeEmail, normalizeName, normalizePassword } from "./rules.js";
 import { isAllowedOrigin } from "./security.js";
 
 // Its own cookie and tables: a student session never opens the admin.
@@ -63,7 +63,6 @@ export function registerStudentPassword(app, options) {
     findOpenCourse,
     // Enters the student in the course.
     enter,
-    dbNow,
     logError,
   } = options;
   const requestsByIp = createRateLimiter({ ...requestIpLimit, now });
@@ -126,24 +125,10 @@ export function registerStudentPassword(app, options) {
     return { ok: true };
   });
 
-  /** The student a code belongs to; the code stays valid. */
-  async function ownerOf(code) {
-    const student = await repository.findPasswordTokenStudent(hashToken(normalizeAccessCode(code)), now());
-    if (!student) throw new CertificateError("CODIGO_INVALIDO", 410, "code");
-    return student;
-  }
-
-  /** Whether the page also has to ask about news: only who is creating the account, or was never asked. */
-  app.post(`${STUDENT_PATH}/senha/conferir`, { preHandler: originGuard }, async (request) => {
-    if (!resetsByIp.hit(request.ip)) throw new CertificateError("MUITAS_TENTATIVAS", 429);
-    return { ok: true, askNews: (await ownerOf(request.body?.code)).news === null };
-  });
-
   app.post(`${STUDENT_PATH}/senha`, { preHandler: originGuard }, async (request, reply) => {
     if (!resetsByIp.hit(request.ip)) throw new CertificateError("MUITAS_TENTATIVAS", 429);
-    // Checked first: a short password or a missing answer must not use up the code.
+    // Checked first: a password that is too short must not use up the code.
     const password = normalizePassword(request.body?.password);
-    const news = (await ownerOf(request.body?.code)).news === null ? normalizeNews(request.body?.news) : null;
     const token = await repository.takePasswordToken(hashToken(normalizeAccessCode(request.body?.code)), now());
     if (!token) throw new CertificateError("CODIGO_INVALIDO", 410, "code");
     const { studentId, courseId } = token;
@@ -153,7 +138,6 @@ export function registerStudentPassword(app, options) {
     // Only now the e-mail is confirmed. The sign-up may have closed meanwhile.
     const course = courseId ? await findOpenCourse(courseId) : null;
     if (course) await enter(course, studentId);
-    if (news !== null) await repository.setNews(studentId, news, dbNow());
     await students.open(reply, studentId);
     return { ok: true };
   });

@@ -230,10 +230,6 @@ export function createMemoryCertificates() {
     async savePasswordToken({ tokenHash, studentId, courseId = null, newEmail = null, expiresAtMs }) {
       passwordTokens.set(tokenHash, { studentId, courseId, newEmail, expiresAtMs });
     },
-    async findPasswordTokenStudent(tokenHash, nowMs) {
-      const token = passwordTokens.get(tokenHash);
-      return token && !token.newEmail && token.expiresAtMs > nowMs ? this.findStudent(token.studentId) : null;
-    },
     async takePasswordToken(tokenHash, nowMs) {
       const token = passwordTokens.get(tokenHash);
       if (!token || token.newEmail || token.expiresAtMs <= nowMs) return null;
