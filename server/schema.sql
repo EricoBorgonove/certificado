@@ -84,7 +84,22 @@ CREATE TABLE IF NOT EXISTS cert_student_sessions (
   CONSTRAINT fk_cert_student_sessions_student FOREIGN KEY (student_id) REFERENCES cert_students (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- What the students of a course can open: a link or a file.
+-- The parts of the content of a course, in the order the admin chose.
+CREATE TABLE IF NOT EXISTS cert_sections (
+  id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  course_id INT UNSIGNED NOT NULL,
+  title VARCHAR(160) NOT NULL,
+  position INT UNSIGNED NOT NULL DEFAULT 0,
+  -- Still being prepared: the students do not see it.
+  hidden TINYINT(1) NOT NULL DEFAULT 0,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  KEY idx_cert_sections_course (course_id),
+  CONSTRAINT fk_cert_sections_course FOREIGN KEY (course_id) REFERENCES cert_courses (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- What the students of a course can open: a text, a link or a file. The section,
+-- the order and the text are in MATERIAL_COLUMNS (repository.js).
 CREATE TABLE IF NOT EXISTS cert_materials (
   id INT UNSIGNED NOT NULL AUTO_INCREMENT,
   course_id INT UNSIGNED NOT NULL,

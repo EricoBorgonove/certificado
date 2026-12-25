@@ -1,12 +1,31 @@
 import { Readable } from "node:stream";
-import { extensionOf, MATERIAL_MAX_BYTES, MATERIAL_TYPES } from "../shared/materials.js";
+import { COURSE_TEXT_MAX, extensionOf, MATERIAL_MAX_BYTES, MATERIAL_TYPES } from "../shared/materials.js";
 import { CertificateError, cleanText } from "./rules.js";
 
-function normalizeTitle(value) {
+export function normalizeTitle(value) {
   const title = cleanText(value);
   if (!title) throw new CertificateError("CAMPO_OBRIGATORIO", 400, "title");
   if (title.length > 160) throw new CertificateError("TEXTO_LONGO", 400, "title");
   return title;
+}
+
+/** The text is Markdown, as the editor saves it: the line breaks stay. */
+export function normalizeText(input) {
+  const title = normalizeTitle(input?.title);
+  const text = typeof input?.text === "string" ? input.text.trim() : "";
+  if (!text) throw new CertificateError("CAMPO_OBRIGATORIO", 400, "text");
+  if (text.length > COURSE_TEXT_MAX) throw new CertificateError("TEXTO_LONGO", 400, "text");
+  return { title, text };
+}
+
+/** The ids with one of them a place up (-1) or down (1); at the ends nothing changes. */
+export function moveId(ids, id, direction) {
+  const from = ids.indexOf(id);
+  const to = from + (direction === "up" ? -1 : 1);
+  if (to < 0 || to >= ids.length) return ids;
+  const moved = [...ids];
+  [moved[from], moved[to]] = [moved[to], moved[from]];
+  return moved;
 }
 
 /** Only web addresses: "javascript:" and the like never reach the student's page. */
