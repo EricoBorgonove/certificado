@@ -33,9 +33,6 @@ matrícula; quem estava presente ganha a chamada do dia do curso.
 O login é um só, em `/entrar` ("Área do aluno" no menu). Com o usuário e a senha do admin do site, abre o
 painel; com o e-mail e a senha do aluno, a área dele. As permissões são separadas no servidor.
 
-Com a verificação em duas etapas ativada no site (`/admin/seguranca`), o login do admin pede também o código do
-aplicativo autenticador. `server/twoFactor.js` é cópia do arquivo do site: mude os dois.
-
 1. **Alunos** (`/admin/alunos`). Há três entradas, e em todas o aluno confirma o e-mail com um código e cria a senha:
    - **Você cadastra** todos os dados, em **Novo aluno**.
    - **Você pré-cadastra** só nome e e-mail, na página do curso: ele entra como pré-matriculado, recebe o convite

@@ -5,7 +5,6 @@ import { buildCertificatesApp } from "../server/app.js";
 import { isValidCpf, normalizeProfile } from "../server/profile.js";
 import { CODE_PATTERN, createCode, longDate, longPeriod, normalizeCode, normalizeCourse, parseStudentLine } from "../server/rules.js";
 import { createTurnstileVerifier } from "../server/turnstile.js";
-import { createRecoveryCodes, createSecret, stepAt, totpAt } from "../server/twoFactor.js";
 import { schemaStatements } from "../server/repository.js";
 import { createMemoryAuth, createMemoryCertificates } from "./memoryRepository.mjs";
 
@@ -166,11 +165,10 @@ describe("API", () => {
   let clock;
   let session;
   let mailer;
-  let authRepository;
 
   beforeEach(async () => {
     clock = Date.parse("2027-01-08T21:00:00Z");
-    authRepository = createMemoryAuth({ username: "erico", passwordHash: HASH });
+    const authRepository = createMemoryAuth({ username: "erico", passwordHash: HASH });
     mailer = {
       sent: [],
       async sendMail(message) {
@@ -345,24 +343,6 @@ describe("API", () => {
   function signIn(username, password) {
     return app.inject({ method: "POST", url: "/api/entrar", headers: { host: HOST, origin: `https://${HOST}` }, payload: { username, password } });
   }
-
-  test("login do admin com verificação em duas etapas, ativada no site", async () => {
-    const secret = createSecret();
-    const { codes, hashes } = createRecoveryCodes();
-    authRepository.twoFactors.set(1, { secret, enabled_at_ms: 1, last_step: 0, recovery_hashes: hashes });
-    const enter = async (code) => {
-      const response = await app.inject({ method: "POST", url: "/api/entrar", headers: { host: HOST, origin: `https://${HOST}` }, payload: { username: "erico", password: PASSWORD, code } });
-      return response.json().error ?? response.json().role;
-    };
-    // Only who has the password learns that there is a second step.
-    assert.equal((await signIn("erico", "errada")).json().error, "LOGIN_INVALIDO");
-    assert.equal(await enter(), "CODIGO_2FA_NECESSARIO");
-    const code = totpAt(secret, stepAt(clock));
-    assert.equal(await enter(code), "admin");
-    assert.equal(await enter(code), "CODIGO_2FA_INVALIDO");
-    assert.equal(await enter(codes[0]), "admin");
-    assert.equal(await enter(codes[0]), "CODIGO_2FA_INVALIDO");
-  });
 
   test("tentativas simultâneas não passam do limite, e acertar não gasta tentativa", async () => {
     for (let i = 0; i < 8; i += 1) assert.equal((await signIn("erico", PASSWORD)).statusCode, 200);

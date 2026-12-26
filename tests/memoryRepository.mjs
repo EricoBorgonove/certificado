@@ -270,25 +270,7 @@ export function createMemoryCertificates() {
 export function createMemoryAuth({ username, passwordHash }) {
   const user = { id: 1, username, display_name: username, password_hash: passwordHash, is_active: 1 };
   const sessions = new Map();
-  const twoFactors = new Map();
-  const copy = (value) => (value ? { ...value } : null);
   return {
-    twoFactors,
-    async findTwoFactor(userId) {
-      return copy(twoFactors.get(userId));
-    },
-    async useTwoFactorStep(userId, step) {
-      const factor = twoFactors.get(userId);
-      if (!factor || factor.last_step >= step) return false;
-      factor.last_step = step;
-      return true;
-    },
-    async replaceRecoveryHashes(userId, current, next) {
-      const factor = twoFactors.get(userId);
-      if (factor?.recovery_hashes.join() !== current.join()) return false;
-      factor.recovery_hashes = next;
-      return true;
-    },
     async findUserByUsername(name) {
       return name === username ? { ...user } : null;
     },

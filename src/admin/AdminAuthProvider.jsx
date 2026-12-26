@@ -66,7 +66,7 @@ export function AdminAuthProvider({ children }) {
     };
   }, []);
 
-  async function signIn(username, password, turnstileToken, code) {
+  async function signIn(username, password, turnstileToken) {
     try {
       const response = await fetch("/api/entrar", {
         method: "POST",
@@ -78,7 +78,6 @@ export function AdminAuthProvider({ children }) {
           username: username.trim(),
           password,
           turnstileToken,
-          code,
         }),
       });
       const data = await parseJsonSafe(response);
