@@ -67,6 +67,33 @@ export function createAuthRepository(pool) {
       return user ?? null;
     },
 
+    /** Two-step verification of the user, or null. Without the table nobody has turned it on. */
+    async findTwoFactor(userId) {
+      try {
+        const [factor] = await rows("SELECT secret, enabled_at_ms, last_step, recovery_hashes FROM admin_two_factor WHERE user_id = ?", [userId]);
+        return factor ? { ...factor, recovery_hashes: factor.recovery_hashes.split(",").filter(Boolean) } : null;
+      } catch (error) {
+        if (error?.code === "ER_NO_SUCH_TABLE") return null;
+        throw error;
+      }
+    },
+
+    /** False when this code, or a later one, was already used. */
+    async useTwoFactorStep(userId, step) {
+      const result = await rows("UPDATE admin_two_factor SET last_step = ? WHERE user_id = ? AND last_step < ?", [step, userId, step]);
+      return result.affectedRows === 1;
+    },
+
+    /** False when another login used a code meanwhile. */
+    async replaceRecoveryHashes(userId, current, next) {
+      const result = await rows("UPDATE admin_two_factor SET recovery_hashes = ? WHERE user_id = ? AND recovery_hashes = ?", [
+        next.join(","),
+        userId,
+        current.join(","),
+      ]);
+      return result.affectedRows === 1;
+    },
+
     async createSession({ idHash, userId, csrfToken, createdAtMs, expiresAtMs }) {
       await rows(
         `INSERT INTO admin_sessions (id_hash, user_id, csrf_token, created_at_ms, last_seen_ms, expires_at_ms)

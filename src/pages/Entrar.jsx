@@ -14,6 +14,8 @@ export default function Entrar() {
   const location = useLocation();
   const [login, setLogin] = useState("");
   const [password, setPassword] = useState("");
+  // null until the server asks for the second step, which only the admin has.
+  const [code, setCode] = useState(null);
   const [asking, setAsking] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -41,8 +43,9 @@ export default function Entrar() {
   async function enter(event) {
     event.preventDefault();
     setBusy(true);
-    const result = await signIn(login, password, await turnstileRef.current.getToken());
+    const result = await signIn(login, password, await turnstileRef.current.getToken(), code ?? undefined);
     setBusy(false);
+    if (result.error === "CODIGO_2FA_NECESSARIO") setCode("");
     if (!result.ok) setError(t.loginErrors[result.error] ?? t.errorText);
     else if (result.role === "student") navigate(studentPage, { replace: true });
   }
@@ -84,6 +87,9 @@ export default function Entrar() {
             onChange={(event) => setPassword(event.target.value)}
             autoComplete="current-password"
           />
+        )}
+        {!asking && code !== null && (
+          <Field label={t.twoFactorCode} hint={t.twoFactorHint} value={code} onChange={(event) => setCode(event.target.value)} autoComplete="one-time-code" autoFocus maxLength={20} />
         )}
         <Turnstile ref={turnstileRef} />
         <div className="ui-actions">

@@ -9,6 +9,7 @@ import {
   verifyPassword,
 } from "./auth.js";
 import { isAllowedOrigin } from "./security.js";
+import { checkSecondFactor } from "./twoFactor.js";
 
 export const MUTATING = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 const CSRF_HEADER = "x-csrf-token";
@@ -118,6 +119,19 @@ export async function registerAdminAuth(app, options) {
         await wait(loginFailureDelayMs);
         // Same answer for unknown user, wrong password and inactive user.
         return fail(reply, 401, "LOGIN_INVALIDO");
+      }
+
+      if (!student) {
+        const second = await checkSecondFactor(repository, Number(user.id), body.code, now());
+        if (second === "invalid") {
+          request.log.warn({ account: "admin" }, "Código de verificação recusado");
+          await wait(loginFailureDelayMs);
+          return fail(reply, 401, "CODIGO_2FA_INVALIDO");
+        }
+        if (second === "required") {
+          takeBack();
+          return fail(reply, 401, "CODIGO_2FA_NECESSARIO");
+        }
       }
 
       takeBack();
