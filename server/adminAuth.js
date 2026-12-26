@@ -92,28 +92,35 @@ export async function registerAdminAuth(app, options) {
     if (!username || !password) return fail(reply, 400, "CREDENCIAIS_OBRIGATORIAS");
 
     const ipKey = request.ip || "unknown";
-    const userKey = username.toLowerCase();
-    if (ipThrottle.isBlocked(ipKey) || userThrottle.isBlocked(userKey)) {
-      return fail(reply, 429, "MUITAS_TENTATIVAS");
-    }
+    if (ipThrottle.isBlocked(ipKey)) return fail(reply, 429, "MUITAS_TENTATIVAS");
     await requireHuman(request);
 
+    let takeBack = () => {};
     try {
       const tooLong = username.length > 254 || Buffer.byteLength(password) > 1024;
       const user = tooLong ? null : await repository.findUserByUsername(username);
       // Not a user of the admin: the e-mail may be a student's.
-      const student = tooLong || user ? null : await findStudentByEmail(userKey);
+      const student = tooLong || user ? null : await findStudentByEmail(username.toLowerCase());
+      // By account, not by what was typed: the database ignores case and accents in the user name.
+      const userKey = user ? `admin:${user.id}` : student ? `student:${student.id}` : username.toLowerCase();
+      if (ipThrottle.isBlocked(ipKey) || userThrottle.isBlocked(userKey)) return fail(reply, 429, "MUITAS_TENTATIVAS");
+      ipThrottle.fail(ipKey);
+      userThrottle.fail(userKey);
+      takeBack = () => {
+        ipThrottle.undo(ipKey);
+        userThrottle.undo(userKey);
+      };
       const passwordHash = Number(user?.is_active) === 1 ? user.password_hash : student?.password_hash;
       const valid = passwordHash ? await verifyPassword(password, passwordHash) : await burnPasswordCheck(password);
 
       if (!valid) {
-        ipThrottle.fail(ipKey);
-        userThrottle.fail(userKey);
+        request.log.warn({ account: user ? "admin" : student ? "aluno" : "desconhecida" }, "Login recusado");
         await wait(loginFailureDelayMs);
         // Same answer for unknown user, wrong password and inactive user.
         return fail(reply, 401, "LOGIN_INVALIDO");
       }
 
+      takeBack();
       userThrottle.clear(userKey);
       // One account at a time in the browser.
       if (student) {
@@ -122,6 +129,8 @@ export async function registerAdminAuth(app, options) {
         return reply.send({ ok: true, role: "student" });
       }
       students.forget(reply);
+      request.log.info({ account: "admin" }, "Login no painel");
+      await sessions.destroy(request.cookies[SESSION_COOKIE]);
       // A new id on every login (no session fixation).
       const { token, csrfToken } = await sessions.create(Number(user.id));
       reply.setCookie(SESSION_COOKIE, token, { ...cookieOptions, maxAge: Math.floor(sessions.absoluteMs / 1000) });
@@ -134,6 +143,7 @@ export async function registerAdminAuth(app, options) {
         csrfToken,
       });
     } catch (error) {
+      takeBack();
       logError(request, error, "Falha no login");
       return fail(reply, 500, "LOGIN_ERRO");
     }

@@ -1,0 +1,21 @@
+# Fails when a library used in production has a known high or critical flaw.
+# Weekly too, because new flaws are published without any change in the code.
+name: Segurança
+
+on:
+  pull_request:
+  schedule:
+    - cron: "0 11 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: ".nvmrc"
+      - run: npm audit --omit=dev --audit-level=high

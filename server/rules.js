@@ -174,11 +174,15 @@ export function normalizeStatus(value) {
   return value;
 }
 
-/** At least 8 characters; bcrypt ignores what comes after 72 bytes. */
+// The first ones that are tried against any account.
+const COMMON_PASSWORDS = new Set(["password", "password1", "senha123", "senha1234", "senha12345", "minhasenha", "mudar123", "qwertyui", "qwerty123", "qwertyuiop", "abcd1234", "abc12345", "a1b2c3d4", "1q2w3e4r", "1q2w3e4r5t", "iloveyou", "admin123", "brasil123", "manaus123", "flamengo", "borgonove", "borgonove123"]);
+
+/** At least 8 characters, not only numbers (CPF, phone, dates) nor a well-known password; bcrypt ignores what comes after 72 bytes. */
 export function normalizePassword(value) {
   const password = typeof value === "string" ? value : "";
   if (password.length < 8) throw new CertificateError("SENHA_CURTA", 400, "password");
   if (Buffer.byteLength(password) > 72) throw new CertificateError("SENHA_LONGA", 400, "password");
+  if (/^\d+$/.test(password) || /^(.)\1+$/.test(password) || COMMON_PASSWORDS.has(password.toLowerCase())) throw new CertificateError("SENHA_FRACA", 400, "password");
   return password;
 }
 

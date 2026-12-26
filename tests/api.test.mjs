@@ -344,6 +344,27 @@ describe("API", () => {
     return app.inject({ method: "POST", url: "/api/entrar", headers: { host: HOST, origin: `https://${HOST}` }, payload: { username, password } });
   }
 
+  test("tentativas simultâneas não passam do limite, e acertar não gasta tentativa", async () => {
+    for (let i = 0; i < 8; i += 1) assert.equal((await signIn("erico", PASSWORD)).statusCode, 200);
+    const results = await Promise.all(Array.from({ length: 12 }, () => signIn("erico", "errada")));
+    assert.equal(results.filter(({ statusCode }) => statusCode === 401).length, 5);
+    assert.equal((await signIn("erico", PASSWORD)).statusCode, 429);
+  });
+
+  test("senhas fáceis são recusadas sem gastar o código", async () => {
+    await courseWith(["Ana Souza; ana@exemplo.com"]);
+    const { code } = await askCode("ana@exemplo.com");
+    for (const password of ["12345678909", "aaaaaaaa", "Senha123"]) assert.equal((await student("POST", "/senha", { code, password })).json().error, "SENHA_FRACA");
+    assert.equal((await student("POST", "/senha", { code, password: "senha-da-ana" })).json().ok, true);
+  });
+
+  test("enquanto o e-mail não é confirmado, a mensagem não repete o nome digitado", async () => {
+    await student("POST", "/cadastro/novo", { name: "golpe.com Silva", email: "vitima@exemplo.com" });
+    await askCode("vitima@exemplo.com");
+    assert.equal(mailer.sent.length, 2);
+    for (const { text } of mailer.sent) assert.doesNotMatch(text, /golpe/);
+  });
+
   async function askCode(email) {
     const before = mailer.sent.length;
     const response = await student("POST", "/senha/pedir", { email });
