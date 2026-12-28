@@ -35,11 +35,11 @@ autenticador. O site cria um bilhete (tabela `admin_tickets`), que vale 60 segun
 uma sessão em `/admin/acesso`. Sem sessão, qualquer página de `/admin` leva ao painel do site. Os alunos entram em `/entrar`
 ("Área do aluno" no menu). Por enquanto, o usuário e a senha do admin também entram ali.
 
-1. **Alunos** (`/admin/alunos`). Há três entradas, e em todas o aluno confirma o e-mail com um código e cria a senha:
+1. **Alunos** (`/admin/alunos`). Há três entradas, e em todas o aluno confirma o e-mail com um código e cria a senha. A lista tem 20 alunos por página e filtro por curso, que não conta matrícula cancelada:
    - **Você cadastra** todos os dados, em **Novo aluno**.
    - **Você pré-cadastra** só nome e e-mail, na página do curso: ele entra como pré-matriculado, recebe o convite
      e completa os dados.
-   - **Ele se cadastra** em `/cadastro` e espera a sua aprovação. Matricular também aprova. Quem não confirma o
+   - **Ele se cadastra** em `/cadastro` e espera a sua aprovação, em **Aguardando aprovação** (`/admin/alunos/aguardando`). Matricular também aprova. Quem não confirma o
      e-mail em 7 dias sai do cadastro.
 2. **Curso**: crie o curso e inclua os alunos, já cadastrados ou colando a lista.
    - **Página de inscrição** (`/inscricao/1`, com o número do curso): preencha horário, endereço e preço no painel do

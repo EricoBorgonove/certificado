@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { Button, Notice, PageTemplate, Panel, Toast } from "@borgonove/ui";
 import ProfileForm from "../ProfileForm";
 import { useTitle } from "../text";
@@ -11,6 +11,8 @@ export default function AdminAluno() {
   const isNew = id === "novo";
   const api = useCertificatesApi();
   const navigate = useNavigate();
+  // The list, with the page and the filters it was on.
+  const listPage = useLocation().state?.from ?? "/admin/alunos";
   const [student, setStudent] = useState(null);
   const [error, setError] = useState("");
   const [invite, setInvite] = useState(true);
@@ -46,7 +48,7 @@ export default function AdminAluno() {
         ? { text: `${notice.text} Enviamos um código para ${values.email.trim()}: o aluno confirma o novo e-mail e cria a senha de novo.` }
         : { tone: "error", text: `${notice.text} O código para confirmar o novo e-mail não saiu. Use "Enviar convite".` };
     }
-    navigate("/admin/alunos", { state: { notice } });
+    navigate(listPage, { state: { notice } });
     return { ok: true };
   }
 
@@ -57,7 +59,7 @@ export default function AdminAluno() {
   }
 
   return (
-    <PageTemplate breadcrumbs={[{ label: "Cursos", to: "/admin" }, { label: "Alunos", to: "/admin/alunos" }, { label: title }]} title={title} description="Só o nome é obrigatório aqui. O aluno completa o que faltar no primeiro acesso.">
+    <PageTemplate breadcrumbs={[{ label: "Cursos", to: "/admin" }, { label: "Alunos", to: listPage }, { label: title }]} title={title} description="Só o nome é obrigatório aqui. O aluno completa o que faltar no primeiro acesso.">
       <Toast notice={notice} onClose={() => setNotice(null)} />
       {error && <Notice tone="error">{error}</Notice>}
       {!isNew && !student && !error && <p role="status">Carregando o cadastro…</p>}
