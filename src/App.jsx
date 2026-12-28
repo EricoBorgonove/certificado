@@ -51,7 +51,8 @@ export default function App() {
               <Route path="/admin/login" element={<Navigate to="/admin" replace />} />
               <Route path="/admin/acesso" element={<Acesso />} />
               <Route path="/admin" element={<RequireAdmin><AdminCursos /></RequireAdmin>} />
-              <Route path="/admin/alunos" element={<RequireAdmin><AdminAlunos /></RequireAdmin>} />
+              <Route path="/admin/alunos" element={<RequireAdmin><AdminAlunos key="approved" approval="approved" /></RequireAdmin>} />
+              <Route path="/admin/alunos/aguardando" element={<RequireAdmin><AdminAlunos key="waiting" approval="waiting" /></RequireAdmin>} />
               <Route path="/admin/alunos/:id" element={<RequireAdmin><AdminAluno /></RequireAdmin>} />
               <Route path="/admin/cursos/:id" element={<RequireAdmin><AdminCurso /></RequireAdmin>} />
               <Route path="/admin/cursos/:id/conteudo" element={<RequireAdmin><AdminConteudo /></RequireAdmin>} />
