@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { Button, Dialog, Field, Notice, PageTemplate, Panel, Select, Table, TableContainer, Textarea, Toast } from "@borgonove/ui";
+import CloneCourse from "./CloneCourse";
 import CourseForm from "./CourseForm";
 import DeleteCourse from "./DeleteCourse";
 import RollCall from "./RollCall";
@@ -18,11 +19,13 @@ const STATUS_NOTICES = {
   failed: " O e-mail de aviso ao aluno não saiu.",
 };
 
-export default function AdminCurso() {
-  const { id } = useParams();
+function Course({ id }) {
   const api = useCertificatesApi();
+  const navigate = useNavigate();
+  const { state } = useLocation();
   const [details, setDetails] = useState(null);
-  const [notice, setNotice] = useState(null);
+  // The course that was cloned sends the message.
+  const [notice, setNotice] = useState(state?.notice ? { text: state.notice } : null);
   const [names, setNames] = useState("");
   const [busy, setBusy] = useState(false);
   const [chosenStatus, setNewStatus] = useState("pending");
@@ -54,6 +57,11 @@ export default function AdminCurso() {
     };
   }, [api, id]);
 
+  // Shown once: reloading the page does not repeat it.
+  useEffect(() => {
+    if (state?.notice) navigate(".", { replace: true, state: null });
+  }, [state, navigate]);
+
   /** Every change answers with the updated course, shown right away. */
   async function run(path, options, done) {
     setBusy(true);
@@ -68,7 +76,7 @@ export default function AdminCurso() {
   if (!details) {
     return (
       <PageTemplate>
-        {notice ? <Notice tone={notice.tone}>{notice.text}</Notice> : <p role="status">Carregando o curso…</p>}
+        {notice?.tone === "error" ? <Notice tone="error">{notice.text}</Notice> : <p role="status">Carregando o curso…</p>}
       </PageTemplate>
     );
   }
@@ -178,6 +186,7 @@ export default function AdminCurso() {
       description={selfPaced ? "Curso livre: sem data, chamada e certificado." : `${formatPeriod(course.event_date, course.end_date)}, ${course.place}. ${course.hours} horas.`}
       actions={
         <>
+          <CloneCourse course={course} days={days} />
           <SignupQrCode course={course} publicUrl={publicUrl} closed={!course.signup_open || details.started} />
           {!selfPaced && (
             <a className="ui-button ui-button--secondary" href={`/api/admin/certificados/cursos/${course.id}/previa.pdf`} target="_blank" rel="noreferrer">
@@ -233,6 +242,7 @@ export default function AdminCurso() {
                   <th className="p-3">Nome</th>
                   <th className="p-3">Situação</th>
                   {!selfPaced && <th className="p-3">Presença</th>}
+                  {content.visible > 0 && <th className="p-3">Conteúdo</th>}
                   {!selfPaced && <th className="p-3">Certificado</th>}
                   <th className="p-3">Ações</th>
                 </tr>
@@ -256,6 +266,7 @@ export default function AdminCurso() {
                       </Select>
                     </td>
                     {!selfPaced && <td className="p-3 whitespace-nowrap">{classes.length > 0 ? `${presences(person)} de ${classes.length}` : <span className="ui-muted">Sem chamada</span>}</td>}
+                    {content.visible > 0 && <td className="p-3 whitespace-nowrap">{person.items_done} de {content.visible}</td>}
                     {!selfPaced && <td className="p-3 whitespace-nowrap">
                       {!person.code && <span className="ui-muted">Não emitido</span>}
                       {person.code && (person.revoked_at ? "Cancelado" : <a className="underline" href={`/c/${person.code}`} target="_blank" rel="noreferrer">{person.code}</a>)}
@@ -284,8 +295,8 @@ export default function AdminCurso() {
       <Panel title="Conteúdo do curso">
         <p className="ui-muted">
           {content.sections === 0
-            ? "Monte o curso em seções, com textos, arquivos e links na ordem que você quiser."
-            : `${content.sections} ${content.sections === 1 ? "seção" : "seções"} com ${content.items} ${content.items === 1 ? "item" : "itens"}, entre textos, arquivos e links.`}
+            ? "Monte o curso em seções, com vídeos, textos, arquivos e links na ordem que você quiser."
+            : `${content.sections} ${content.sections === 1 ? "seção" : "seções"} com ${content.items} ${content.items === 1 ? "item" : "itens"}, entre vídeos, textos, arquivos e links.`}
         </p>
         <Button to={`/admin/cursos/${course.id}/conteudo`} className="w-fit">{content.items === 0 ? "Montar conteúdo" : "Editar conteúdo"}</Button>
       </Panel>
@@ -373,4 +384,10 @@ export default function AdminCurso() {
       )}
     </PageTemplate>
   );
+}
+
+/** The key starts the page again when a cloned course opens from the original. */
+export default function AdminCurso() {
+  const { id } = useParams();
+  return <Course key={id} id={id} />;
 }
