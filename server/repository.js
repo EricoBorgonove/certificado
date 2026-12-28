@@ -63,6 +63,11 @@ const MATERIAL_COLUMNS = {
   hidden: "TINYINT(1) NOT NULL DEFAULT 0",
   // Markdown, when it is neither a link nor a file. Read on its own (findText): it may be long.
   text: "MEDIUMTEXT NULL",
+  // Plain text shown with a video, a link or a file.
+  description: "VARCHAR(1000) NOT NULL DEFAULT ''",
+  // The material of another course shown here. Its title and content are read from there;
+  // only the section, the order and "hidden" are of this row.
+  linked_id: "INT UNSIGNED NULL",
 };
 
 const COURSE_HOME_COLUMNS = {
@@ -222,8 +227,12 @@ const END_DATE = "COALESCE((SELECT MAX(d.class_date) FROM cert_course_days d WHE
 const COURSE_COLUMNS = `c.id, ${END_DATE}, ${[...COURSE_FIELDS, ...SIGNUP_FIELDS, "hidden", "self_paced"].map((field) => `c.${field}`).join(", ")}`;
 // Size of each stored part of a file.
 const CHUNK_BYTES = 512 * 1024;
-const MATERIAL = `SELECT m.id, m.course_id, m.section_id, m.title, m.url, m.file_name, m.file_size, m.text IS NOT NULL AS is_text, m.hidden,
-  s.hidden AS section_hidden FROM cert_materials m JOIN cert_sections s ON s.id = m.section_id`;
+// o has the content: the material itself or, when it is linked, the one of the other course.
+const MATERIAL = `SELECT m.id, m.course_id, m.section_id, o.title, o.url, o.file_name, o.file_size, o.description, o.text IS NOT NULL AS is_text, m.hidden,
+  s.hidden AS section_hidden, (SELECT COUNT(*) FROM cert_materials u WHERE u.id = o.id OR u.linked_id = o.id) AS uses
+  FROM cert_materials m JOIN cert_sections s ON s.id = m.section_id JOIN cert_materials o ON o.id = COALESCE(m.linked_id, m.id)`;
+const CONTENT_FIELDS = ["title", "url", "file_name", "file_size", "text", "description"];
+const VISIBLE_MATERIALS = "cert_materials m JOIN cert_sections s ON s.id = m.section_id AND NOT s.hidden AND NOT m.hidden";
 const SECTION = "SELECT id, course_id, title, hidden FROM cert_sections";
 const PROFILE_KEYS = PROFILE_FIELDS.map((field) => field.key);
 const STUDENT = `SELECT id, name, email, password_hash IS NOT NULL AS has_password, approval, accepted_at, news, ${PROFILE_KEYS.join(", ")}
@@ -273,6 +282,32 @@ export function createCertificateRepository(pool) {
       [courseId, sectionId, last.position + 1, ...Object.values(material)],
     );
     return Number(insertId);
+  }
+
+  /** The material with the content of this one: itself, unless it is linked. */
+  async function sourceOf(id) {
+    const [material] = await rows("SELECT COALESCE(linked_id, id) AS source FROM cert_materials WHERE id = ?", [id]);
+    return material?.source ?? id;
+  }
+
+  /**
+   * Before deleting the materials of a course, of a section or a single one ("id"): what
+   * other courses link to passes, with its content, to the first of them.
+   */
+  async function handOver(connection, column, id) {
+    const [linked] = await connection.execute(
+      `SELECT o.id AS source, MIN(u.id) AS heir FROM cert_materials o JOIN cert_materials u ON u.linked_id = o.id
+      WHERE o.${column} = ? AND u.${column} <> ? GROUP BY o.id`,
+      [id, id],
+    );
+    for (const { source, heir } of linked) {
+      await connection.execute(
+        `UPDATE cert_materials h JOIN cert_materials o ON o.id = ? SET ${CONTENT_FIELDS.map((field) => `h.${field} = o.${field}`).join(", ")}, h.linked_id = NULL WHERE h.id = ?`,
+        [source, heir],
+      );
+      await connection.execute("UPDATE cert_material_chunks SET material_id = ? WHERE material_id = ?", [heir, source]);
+      await connection.execute("UPDATE cert_materials SET linked_id = ? WHERE linked_id = ?", [heir, source]);
+    }
   }
 
   async function saveOrder(table, ids) {
@@ -330,6 +365,42 @@ export function createCertificateRepository(pool) {
       });
     },
 
+    /**
+     * A new course with the data, the signature and all the content of another, without its students.
+     * It starts with the sign-up closed and out of the site's home page. The files are copied too, so
+     * changing one course does not change the other; what was linked stays linked.
+     */
+    async cloneCourse(id, { name, days }) {
+      const copied = [...COURSE_FIELDS.filter((field) => field !== "name" && field !== "event_date"), "schedule", "address", "price", "signup_note", "self_paced", "signature"].join(", ");
+      const content = [...CONTENT_FIELDS, "position", "hidden", "linked_id"].join(", ");
+      return transaction(async (connection) => {
+        const [{ insertId: courseId }] = await connection.execute(
+          `INSERT INTO cert_courses (name, event_date, hidden, ${copied}) SELECT ?, ?, 1, ${copied} FROM cert_courses WHERE id = ?`,
+          [name, days[0]?.date ?? null, id],
+        );
+        await saveDays(connection, courseId, days);
+        const [sections] = await connection.execute("SELECT id FROM cert_sections WHERE course_id = ?", [id]);
+        for (const section of sections) {
+          const [{ insertId: sectionId }] = await connection.execute(
+            "INSERT INTO cert_sections (course_id, title, position, hidden) SELECT ?, title, position, hidden FROM cert_sections WHERE id = ?",
+            [courseId, section.id],
+          );
+          const [materials] = await connection.execute("SELECT id FROM cert_materials WHERE section_id = ? ORDER BY position, id", [section.id]);
+          for (const material of materials) {
+            const [{ insertId: materialId }] = await connection.execute(
+              `INSERT INTO cert_materials (course_id, section_id, ${content}) SELECT ?, ?, ${content} FROM cert_materials WHERE id = ?`,
+              [courseId, sectionId, material.id],
+            );
+            await connection.execute("INSERT INTO cert_material_chunks (material_id, position, content) SELECT ?, position, content FROM cert_material_chunks WHERE material_id = ?", [
+              materialId,
+              material.id,
+            ]);
+          }
+        }
+        return Number(courseId);
+      });
+    },
+
     async updateCourse(id, { days, ...course }) {
       await transaction(async (connection) => {
         await connection.execute(`UPDATE cert_courses SET ${COURSE_FIELDS.map((field) => `${field} = ?`).join(", ")} WHERE id = ?`, [
@@ -350,6 +421,7 @@ export function createCertificateRepository(pool) {
         const [enrollments] = await connection.execute("SELECT code FROM cert_participants WHERE course_id = ? FOR UPDATE", [id]);
         if (enrollments.some(({ code }) => code)) return false;
         await connection.execute("DELETE FROM cert_participants WHERE course_id = ?", [id]);
+        await handOver(connection, "course_id", id);
         await connection.execute("DELETE FROM cert_courses WHERE id = ?", [id]);
         return true;
       });
@@ -455,6 +527,7 @@ export function createCertificateRepository(pool) {
     /** With everything that is in it. */
     async deleteSection(id) {
       await transaction(async (connection) => {
+        await handOver(connection, "section_id", id);
         await connection.execute("DELETE FROM cert_materials WHERE section_id = ?", [id]);
         await connection.execute("DELETE FROM cert_sections WHERE id = ?", [id]);
       });
@@ -472,7 +545,7 @@ export function createCertificateRepository(pool) {
 
     /** Markdown of a text. */
     async findText(id) {
-      const [material] = await rows("SELECT text FROM cert_materials WHERE id = ?", [id]);
+      const [material] = await rows("SELECT text FROM cert_materials WHERE id = ?", [await sourceOf(id)]);
       return material?.text ?? "";
     },
 
@@ -480,14 +553,32 @@ export function createCertificateRepository(pool) {
       return transaction((connection) => insertMaterial(connection, section, { title, text }));
     },
 
-    async insertLink(section, { title, url }) {
-      return transaction((connection) => insertMaterial(connection, section, { title, url }));
+    async insertLink(section, { title, url, description }) {
+      return transaction((connection) => insertMaterial(connection, section, { title, url, description }));
+    },
+
+    /** What a course can link to: the materials of the others, without the ones it already has. */
+    async listLibrary(courseId) {
+      return rows(
+        `SELECT o.id, o.title, o.url, o.file_name, o.file_size, o.text IS NOT NULL AS is_text, c.id AS course_id, c.name AS course
+        FROM cert_materials o JOIN cert_courses c ON c.id = o.course_id
+        WHERE o.linked_id IS NULL AND o.section_id IS NOT NULL
+          AND NOT EXISTS (SELECT 1 FROM cert_materials u WHERE u.course_id = ? AND COALESCE(u.linked_id, u.id) = o.id)
+        ORDER BY c.id DESC, o.section_id, o.position, o.id`,
+        [courseId],
+      );
+    },
+
+    async linkMaterials(section, sourceIds) {
+      await transaction(async (connection) => {
+        for (const id of sourceIds) await insertMaterial(connection, section, { title: "", linked_id: id });
+      });
     },
 
     /** All the parts or nothing: a file is never left incomplete. */
-    async insertFile(section, { title, fileName, content }) {
+    async insertFile(section, { title, description, fileName, content }) {
       return transaction(async (connection) => {
-        const id = await insertMaterial(connection, section, { title, file_name: fileName, file_size: content.length });
+        const id = await insertMaterial(connection, section, { title, description, file_name: fileName, file_size: content.length });
         for (let position = 0; position * CHUNK_BYTES < content.length; position += 1) {
           await connection.execute("INSERT INTO cert_material_chunks (material_id, position, content) VALUES (?, ?, ?)", [
             id,
@@ -499,11 +590,12 @@ export function createCertificateRepository(pool) {
       });
     },
 
-    /** Only the given fields: title, url, text and hidden. */
-    async updateMaterial(id, changes) {
-      const fields = Object.keys(changes);
+    /** Only the given fields. The content changes in every course that shows the material; "hidden", only in this one. */
+    async updateMaterial(id, { hidden, ...content }) {
+      if (hidden !== undefined) await rows("UPDATE cert_materials SET hidden = ? WHERE id = ?", [hidden, id]);
+      const fields = Object.keys(content);
       if (fields.length === 0) return;
-      await rows(`UPDATE cert_materials SET ${fields.map((field) => `${field} = ?`).join(", ")} WHERE id = ?`, [...Object.values(changes), id]);
+      await rows(`UPDATE cert_materials SET ${fields.map((field) => `${field} = ?`).join(", ")} WHERE id = ?`, [...Object.values(content), await sourceOf(id)]);
     },
 
     /** To the end of another section of the same course. */
@@ -518,15 +610,36 @@ export function createCertificateRepository(pool) {
 
     /** The file, one part in memory at a time. */
     async *readFile(id) {
+      const source = await sourceOf(id);
       for (let position = 0; ; position += 1) {
-        const [chunk] = await rows("SELECT content FROM cert_material_chunks WHERE material_id = ? AND position = ?", [id, position]);
+        const [chunk] = await rows("SELECT content FROM cert_material_chunks WHERE material_id = ? AND position = ?", [source, position]);
         if (!chunk) return;
         yield chunk.content;
       }
     },
 
     async deleteMaterial(id) {
-      await rows("DELETE FROM cert_materials WHERE id = ?", [id]);
+      await transaction(async (connection) => {
+        await handOver(connection, "id", id);
+        await connection.execute("DELETE FROM cert_materials WHERE id = ?", [id]);
+      });
+    },
+
+    // --- What each student has done of the content
+    async listDone(studentId, courseId) {
+      const done = await rows("SELECT d.material_id FROM cert_progress d JOIN cert_materials m ON m.id = d.material_id WHERE d.student_id = ? AND m.course_id = ?", [studentId, courseId]);
+      return done.map((item) => item.material_id);
+    },
+
+    /** Marks an item as done or, without a date, takes the mark off. */
+    async setDone(studentId, materialId, doneAt) {
+      if (doneAt) await rows("INSERT IGNORE INTO cert_progress (student_id, material_id, done_at) VALUES (?, ?, ?)", [studentId, materialId, doneAt]);
+      else await rows("DELETE FROM cert_progress WHERE student_id = ? AND material_id = ?", [studentId, materialId]);
+    },
+
+    /** Of what the students see, how many items each one has done: [{ student_id, done }]. */
+    async listProgress(courseId) {
+      return rows(`SELECT d.student_id, COUNT(*) AS done FROM ${VISIBLE_MATERIALS} JOIN cert_progress d ON d.material_id = m.id WHERE m.course_id = ? GROUP BY d.student_id`, [courseId]);
     },
 
     /** Never replaces a code: an issued certificate keeps it for good. */
@@ -621,9 +734,9 @@ export function createCertificateRepository(pool) {
     async listStudentCourses(studentId) {
       return rows(
         `SELECT p.id, p.course_id, p.status, p.code, p.issued_at, p.revoked_at, c.name AS course, c.event_date, ${END_DATE}, c.place, c.hours,
-          c.self_paced, EXISTS (
-            SELECT 1 FROM cert_materials m JOIN cert_sections s ON s.id = m.section_id WHERE m.course_id = c.id AND NOT m.hidden AND NOT s.hidden
-          ) AS has_content
+          c.self_paced,
+          (SELECT COUNT(*) FROM ${VISIBLE_MATERIALS} WHERE m.course_id = c.id) AS items,
+          (SELECT COUNT(*) FROM ${VISIBLE_MATERIALS} JOIN cert_progress d ON d.material_id = m.id AND d.student_id = p.student_id WHERE m.course_id = c.id) AS items_done
         FROM cert_participants p JOIN cert_courses c ON c.id = p.course_id
         WHERE p.student_id = ? ORDER BY c.event_date DESC, p.id DESC`,
         [studentId],

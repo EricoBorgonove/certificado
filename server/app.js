@@ -18,9 +18,9 @@ import { registerStudentTwoFactor } from "./studentTwoFactor.js";
 import { createTurnstileVerifier } from "./turnstile.js";
 import { checkSecondFactor } from "./twoFactor.js";
 import { buildApprovalEmail, buildCertificateEmail, buildEnrollmentEmail, buildPreEnrollmentEmail, buildSignupNotice, escapeHtml } from "./email.js";
-import { moveId, normalizeFile, normalizeLink, normalizeText, normalizeTitle, sendMaterial } from "./materials.js";
+import { moveId, normalizeDescription, normalizeFile, normalizeLink, normalizeText, normalizeTitle, sendMaterial } from "./materials.js";
 import { normalizeProfile } from "./profile.js";
-import { CertificateError, createCode, isValidDate, longPeriod, normalizeCode, normalizeCourse, normalizeEmail, normalizeName, normalizeNews, normalizeSignup, normalizeStatus, parseId, parseSignature, parseStudentLine, toAnswer } from "./rules.js";
+import { CertificateError, createCode, isValidDate, longPeriod, normalizeCode, normalizeCourse, normalizeEmail, normalizeName, normalizeNews, normalizeSignup, normalizeStatus, parseId, parseSignature, parseStudentLine, shiftDays, toAnswer } from "./rules.js";
 
 const MAX_NAMES = 300;
 // Who is in the roll call and can open the content.
@@ -99,7 +99,8 @@ export async function buildCertificatesApp({
   });
   const headers = securityHeaders({ production });
   app.addHook("onSend", async (request, reply, payload) => {
-    reply.headers(headers);
+    // An answer may bring its own, as the PDFs shown in a frame.
+    for (const [name, value] of Object.entries(headers)) if (!reply.hasHeader(name)) reply.header(name, value);
     return payload;
   });
   await app.register(fastifyCompress, { global: true });
@@ -309,7 +310,8 @@ export async function buildCertificatesApp({
         if (!IN_CLASS.has(item.status)) return { days, hasContent: false };
         const classes = classesFrom(await repository.listAttendance(item.course_id));
         return {
-          hasContent: Boolean(item.has_content),
+          hasContent: item.items > 0,
+          progress: { done: item.items_done, total: item.items },
           // present is null while the day has no roll call.
           days: days.map((day) => ({ ...day, present: classes.find(({ date }) => date === day.date)?.present.includes(item.id) ?? null })),
         };
@@ -352,17 +354,18 @@ export async function buildCertificatesApp({
     async function classOf(request, courseId) {
       const current = await students.read(request);
       if (!current) throw new CertificateError("NAO_AUTENTICADO", 401);
-      return (await repository.listStudentCourses(current.id)).find((item) => item.course_id === courseId && IN_CLASS.has(item.status)) ?? null;
+      const course = (await repository.listStudentCourses(current.id)).find((item) => item.course_id === courseId && IN_CLASS.has(item.status));
+      return course ? { ...course, student_id: current.id } : null;
     }
 
-    /** A text or a file the student can open: its course, its section and itself are open to them. */
+    /** An item the student can open: its course, its section and itself are open to them. */
     async function openMaterialOf(request) {
       const id = parseId(request.params.id);
       const material = id ? await repository.findMaterial(id) : null;
       // Asked even without a material: who is not logged in learns nothing about the ids.
       const course = await classOf(request, material?.course_id);
       if (!course || material.hidden || material.section_hidden) throw new CertificateError("MATERIAL_NAO_ENCONTRADO", 404);
-      return material;
+      return { ...material, student_id: course.student_id };
     }
 
     /** What the admin left visible, by section. The texts are read one at a time. */
@@ -370,6 +373,7 @@ export async function buildCertificatesApp({
       const course = await classOf(request, parseId(request.params.id));
       if (!course) throw new CertificateError("CURSO_NAO_ENCONTRADO", 404);
       const materials = (await repository.listMaterials(course.course_id)).filter((item) => !item.hidden);
+      const done = new Set(await repository.listDone(course.student_id, course.course_id));
       const sections = (await repository.listSections(course.course_id))
         .filter((section) => !section.hidden)
         .map(({ id, title }) => ({
@@ -377,7 +381,7 @@ export async function buildCertificatesApp({
           title,
           items: materials
             .filter((item) => item.section_id === id)
-            .map((item) => ({ id: item.id, title: item.title, isText: Boolean(item.is_text), url: item.url, fileName: item.file_name, fileSize: item.file_size })),
+            .map((item) => ({ id: item.id, title: item.title, isText: Boolean(item.is_text), url: item.url, fileName: item.file_name, fileSize: item.file_size, description: item.description, done: done.has(item.id) })),
         }))
         .filter((section) => section.items.length > 0);
       return { ok: true, course: course.course, sections };
@@ -387,6 +391,14 @@ export async function buildCertificatesApp({
       const material = await openMaterialOf(request);
       if (!material.is_text) throw new CertificateError("MATERIAL_NAO_ENCONTRADO", 404);
       return { ok: true, title: material.title, text: await repository.findText(material.id) };
+    });
+
+    /** The student marks the item as done, or takes the mark off. */
+    scope.put("/api/aluno/materiais/:id/concluido", async (request, reply) => {
+      if (!isAllowedOrigin(request.headers, { allowedOrigins })) return fail(reply, 403, "ORIGEM_INVALIDA");
+      const material = await openMaterialOf(request);
+      await repository.setDone(material.student_id, material.id, request.body?.done === true ? dbNow() : null);
+      return { ok: true };
     });
 
     scope.get("/api/aluno/materiais/:id", async (request, reply) => {
@@ -524,15 +536,17 @@ export async function buildCertificatesApp({
       }
       async function details(id) {
         const { signature, ...course } = await repository.findCourse(id);
+        const materials = await repository.listMaterials(id);
+        const done = new Map((await repository.listProgress(id)).map((item) => [item.student_id, item.done]));
         return {
           ok: true,
           course: { ...course, has_signature: Boolean(signature) },
           // The sign-up closes and the course leaves the home page of the site.
           started: !course.self_paced && course.event_date < dbNow().slice(0, 10),
-          participants: await repository.listParticipants(id),
+          participants: (await repository.listParticipants(id)).map((person) => ({ ...person, items_done: done.get(person.student_id) ?? 0 })),
           days: await repository.listCourseDays(id),
           classes: classesFrom(await repository.listAttendance(id)),
-          content: { sections: (await repository.listSections(id)).length, items: (await repository.listMaterials(id)).length },
+          content: { sections: (await repository.listSections(id)).length, items: materials.length, visible: materials.filter((item) => !item.hidden && !item.section_hidden).length },
           publicUrl,
           emailEnabled: Boolean(mailer),
         };
@@ -554,6 +568,14 @@ export async function buildCertificatesApp({
       routes.post("/cursos", async (request, reply) => {
         const id = await repository.insertCourse(normalizeCourse(request.body, { selfPaced: request.body?.self_paced === true }));
         return reply.code(201).send(await details(id));
+      });
+
+      /** Another course with the same data and content, without the students. A dated one gets a new first day. */
+      routes.post("/cursos/:id/clonar", async (request, reply) => {
+        const course = await courseOf(request);
+        const name = normalizeTitle(request.body?.name);
+        const days = course.self_paced ? [] : shiftDays(await repository.listCourseDays(course.id), request.body?.date);
+        return reply.code(201).send(await details(await repository.cloneCourse(course.id, { name, days })));
       });
 
       routes.get("/cursos/:id", async (request) => details((await courseOf(request)).id));
@@ -760,7 +782,21 @@ export async function buildCertificatesApp({
         return content(section.course_id);
       });
 
-      /** The body is the file itself; the title and the file name are in the query. */
+      /** The materials of the other courses, for the panel to search. */
+      routes.get("/cursos/:id/biblioteca", async (request) => ({ ok: true, materials: await repository.listLibrary((await courseOf(request)).id) }));
+
+      /** Shows in this section materials of other courses. Each one is at most once in a course. */
+      routes.post("/secoes/:id/vinculos", async (request) => {
+        const section = await sectionOf(request);
+        const ids = [...new Set(Array.isArray(request.body?.materials) ? request.body.materials : [])];
+        if (ids.length === 0) throw new CertificateError("CAMPO_OBRIGATORIO", 400, "materials");
+        const available = new Set((await repository.listLibrary(section.course_id)).map((item) => item.id));
+        if (!ids.every((id) => available.has(id))) throw new CertificateError("MATERIAL_NAO_ENCONTRADO", 404);
+        await repository.linkMaterials(section, ids);
+        return content(section.course_id);
+      });
+
+      /** The body is the file itself; the rest is in the query. */
       routes.addContentTypeParser("application/octet-stream", { parseAs: "buffer" }, async (request, body) => body);
       const beforeUpload = async (request, reply) => {
         // Checked before the body too: only the admin makes the server receive a large file.
@@ -768,7 +804,7 @@ export async function buildCertificatesApp({
       };
       routes.post("/secoes/:id/arquivos", { bodyLimit: MATERIAL_MAX_BYTES, onRequest: beforeUpload }, async (request) => {
         const section = await sectionOf(request);
-        await repository.insertFile(section, normalizeFile({ title: request.query.titulo, fileName: request.query.nome }, request.body));
+        await repository.insertFile(section, normalizeFile({ title: request.query.titulo, fileName: request.query.nome, description: request.query.descricao }, request.body));
         return content(section.course_id);
       });
 
@@ -787,10 +823,10 @@ export async function buildCertificatesApp({
       /** Changes what was sent: the title, the text or the address, whether it is hidden, and the section. */
       routes.patch("/materiais/:id", longText, async (request) => {
         const material = await materialOf(request);
-        const { title = material.title, text, url, hidden, sectionId } = request.body ?? {};
-        let changes = { title: normalizeTitle(title) };
+        const { title = material.title, text, url, description = material.description, hidden, sectionId } = request.body ?? {};
+        let changes = { title: normalizeTitle(title), description: normalizeDescription(description) };
         if (material.is_text && text !== undefined) changes = normalizeText({ title, text });
-        if (material.url && url !== undefined) changes = normalizeLink({ title, url });
+        if (material.url && url !== undefined) changes = normalizeLink({ title, url, description });
         if (typeof hidden === "boolean") changes.hidden = hidden ? 1 : 0;
         const target = sectionId === undefined ? material.section_id : parseId(sectionId);
         const section = target ? await repository.findSection(target) : null;

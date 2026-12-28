@@ -8,6 +8,7 @@ import { CODE_PATTERN, createCode, longDate, longPeriod, normalizeCode, normaliz
 import { createTurnstileVerifier } from "../server/turnstile.js";
 import { schemaStatements } from "../server/repository.js";
 import { stepAt, toBase32, totpAt } from "../server/twoFactor.js";
+import { youtubeEmbedUrl } from "../shared/video.js";
 import { createMemoryAuth, createMemoryCertificates } from "./memoryRepository.mjs";
 
 const HOST = "certificados.borgonove.com";
@@ -80,7 +81,7 @@ describe("regras", () => {
 
   test("o esquema cria só as tabelas dos certificados", () => {
     const statements = schemaStatements();
-    assert.equal(statements.length, 11);
+    assert.equal(statements.length, 12);
     for (const statement of statements) assert.match(statement, /^CREATE TABLE IF NOT EXISTS cert_/);
   });
 });
@@ -933,7 +934,121 @@ describe("API", () => {
     assert.equal((await call("GET", `materiais/${text}/texto`)).statusCode, 404);
     assert.equal((await student("GET", "", undefined, { cookie })).json().courses[0].hasContent, false);
     assert.equal((await call("DELETE", `secoes/${empty}`)).statusCode, 200);
-    assert.deepEqual((await call("GET", `cursos/${course.id}`)).json().content, { sections: 1, items: 1 });
+    assert.deepEqual((await call("GET", `cursos/${course.id}`)).json().content, { sections: 1, items: 1, visible: 0 });
+  });
+
+  test("vídeo: o endereço do YouTube vira o player, e outros endereços continuam como link", () => {
+    const player = "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?rel=0";
+    for (const url of ["https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PL1", "https://youtu.be/dQw4w9WgXcQ?si=abc", "https://m.youtube.com/shorts/dQw4w9WgXcQ", "https://youtube.com/live/dQw4w9WgXcQ", "https://www.youtube.com/embed/dQw4w9WgXcQ"]) {
+      assert.equal(youtubeEmbedUrl(url), player);
+    }
+    assert.equal(youtubeEmbedUrl("https://youtu.be/dQw4w9WgXcQ?t=1m30s"), `${player}&start=90`);
+    assert.equal(youtubeEmbedUrl("https://youtu.be/dQw4w9WgXcQ?t=75"), `${player}&start=75`);
+    for (const url of ["https://exemplo.com/watch?v=dQw4w9WgXcQ", "https://www.youtube.com/playlist?list=PL1", "https://youtu.be/curto", "https://youtube.com.exemplo.com/watch?v=dQw4w9WgXcQ", "", null]) assert.equal(youtubeEmbedUrl(url), null);
+  });
+
+  test("conteúdo: o aluno marca o que concluiu, e o painel vê o andamento", async () => {
+    const { course } = await courseWith(["Ana Souza; ana@exemplo.com", "Bruno Lima; bruno@exemplo.com"]);
+    const section = await addSection(course.id);
+    await call("POST", `secoes/${section}/links`, { title: "Vídeo", url: "https://youtu.be/dQw4w9WgXcQ", description: "Assista antes.\r\nLeve dúvidas." });
+    const [video, file] = (await upload(section, "aula.pdf", "%PDF-1")).json().sections[0].items;
+    assert.equal(video.description, "Assista antes.\nLeve dúvidas.");
+    assert.equal((await call("PATCH", `materiais/${video.id}`, { description: "a".repeat(1001) })).json().field, "description");
+    const cookie = await createPassword("ana@exemplo.com");
+    const mark = (id, done, headers = { cookie, origin: `https://${HOST}` }) => student("PUT", `/materiais/${id}/concluido`, { done }, headers);
+    const seen = async () => (await student("GET", `/cursos/${course.id}/conteudo`, undefined, { cookie })).json().sections[0].items.map((item) => item.done);
+    const progress = async () => (await student("GET", "", undefined, { cookie })).json().courses[0].progress;
+    assert.deepEqual([await seen(), await progress()], [[false, false], { done: 0, total: 2 }]);
+    assert.deepEqual([(await mark(video.id, true)).statusCode, (await mark(video.id, true)).statusCode, (await mark(9999, true)).statusCode], [200, 200, 404]);
+    assert.equal((await mark(video.id, true, { origin: `https://${HOST}` })).statusCode, 401);
+    assert.equal((await mark(video.id, true, { cookie, origin: "https://exemplo.com" })).statusCode, 403);
+    assert.deepEqual([await seen(), await progress()], [[true, false], { done: 1, total: 2 }]);
+    const panel = async () => (await call("GET", `cursos/${course.id}`)).json().participants.map((person) => person.items_done);
+    assert.deepEqual(await panel(), [1, 0]);
+    // What is hidden leaves the count.
+    await call("PATCH", `materiais/${video.id}`, { hidden: true });
+    assert.deepEqual([await panel(), await progress()], [[0, 0], { done: 0, total: 1 }]);
+    assert.equal((await mark(video.id, false)).statusCode, 404);
+    await mark(file.id, true);
+    await mark(file.id, false);
+    assert.deepEqual(await seen(), [false]);
+
+    // The page of the item shows the PDF in a frame; nothing else can be framed.
+    const pdf = await student("GET", `/materiais/${file.id}`, undefined, { cookie });
+    assert.equal(pdf.headers["x-frame-options"], "SAMEORIGIN");
+    assert.match(pdf.headers["content-security-policy"], /frame-ancestors 'self'/);
+    const other = await student("GET", "", undefined, { cookie });
+    assert.equal(other.headers["x-frame-options"], "DENY");
+    assert.match(other.headers["content-security-policy"], /frame-ancestors 'none'/);
+  });
+
+  test("clonar curso: leva os dados e o conteúdo, sem alunos, e mudar um não muda o outro", async () => {
+    const { course } = await courseWith(["Ana Souza"], { days: TWO_DAYS });
+    await call("PUT", `cursos/${course.id}/inscricao`, SIGNUP);
+    const section = await addSection(course.id);
+    const { itemId: text } = (await call("POST", `secoes/${section}/textos`, { title: "Texto", text: "Olá" })).json();
+    await upload(section, "aula.pdf", "%PDF-1");
+    await call("PATCH", `materiais/${text}`, { hidden: true });
+    const clone = (body, headers) => call("POST", `cursos/${course.id}/clonar`, body, headers);
+    assert.equal((await clone({ name: "Turma 2", date: "2027-03-05" }, { cookie: "" })).statusCode, 401);
+    assert.equal((await clone({ name: " ", date: "2027-03-05" })).json().error, "CAMPO_OBRIGATORIO");
+    assert.equal((await clone({ name: "Turma 2" })).json().error, "DATA_INVALIDA");
+    const response = await clone({ name: "Turma 2", date: "2027-02-28" });
+    assert.equal(response.statusCode, 201);
+    const copy = response.json();
+    assert.notEqual(copy.course.id, course.id);
+    assert.deepEqual([copy.course.name, copy.course.event_date, copy.course.address, copy.course.signup_open, copy.course.hidden], ["Turma 2", "2027-02-28", SIGNUP.address, 0, 1]);
+    assert.deepEqual(copy.days, [{ ...TWO_DAYS[0], date: "2027-02-28" }, { ...TWO_DAYS[1], date: "2027-03-01" }]);
+    assert.deepEqual([copy.participants, copy.content], [[], { sections: 1, items: 2, visible: 1 }]);
+    const { items } = (await call("GET", `cursos/${copy.course.id}/conteudo`)).json().sections[0];
+    assert.deepEqual(items.map((item) => [item.title, item.hidden, item.uses]), [["Texto", 1, 1], ["Slides", 0, 1]]);
+    await call("PATCH", `materiais/${items[0].id}`, { text: "Mudou" });
+    assert.equal((await call("GET", `materiais/${text}/texto`)).json().text, "Olá");
+    await call("DELETE", `cursos/${course.id}`, { name: course.name });
+    assert.equal((await call("GET", `materiais/${items[1].id}`)).body, "%PDF-1");
+
+    const { course: free } = (await call("POST", "cursos", { self_paced: true, name: "Livre" })).json();
+    assert.deepEqual((await call("POST", `cursos/${free.id}/clonar`, { name: "Livre 2" })).json().days, []);
+  });
+
+  test("vincular material: o mesmo item em vários cursos, que continua nos outros quando um deles é excluído", async () => {
+    const { course: one } = await courseWith(["Ana Souza"]);
+    const { course: two } = await courseWith(["Bruno Lima; bruno@exemplo.com"], { name: "Curso 2" });
+    const { course: three } = (await call("POST", "cursos", { ...COURSE, name: "Curso 3" })).json();
+    const section = await addSection(one.id);
+    const { itemId: text } = (await call("POST", `secoes/${section}/textos`, { title: "Texto", text: "Olá" })).json();
+    const file = (await upload(section, "aula.pdf", "%PDF-1")).json().sections[0].items[1].id;
+    const [inTwo, inThree] = [await addSection(two.id), await addSection(three.id)];
+    const library = async (id) => (await call("GET", `cursos/${id}/biblioteca`)).json().materials.map((item) => [item.title, item.course]);
+    const link = (target, materials) => call("POST", `secoes/${target}/vinculos`, { materials });
+    assert.equal((await call("GET", `cursos/${two.id}/biblioteca`, undefined, { cookie: "" })).statusCode, 401);
+    assert.deepEqual([await library(one.id), await library(two.id)], [[], [["Texto", COURSE.name], ["Slides", COURSE.name]]]);
+    assert.equal((await link(inTwo, [])).statusCode, 400);
+    const { items } = (await link(inTwo, [text, file, file])).json().sections[0];
+    assert.deepEqual(items.map((item) => [item.title, item.uses]), [["Texto", 2], ["Slides", 2]]);
+    // Once per course, and never the link itself.
+    assert.equal((await link(inTwo, [text])).statusCode, 404);
+    assert.equal((await link(inThree, [items[0].id])).statusCode, 404);
+    await link(inThree, [text]);
+    assert.deepEqual([await library(two.id), await library(three.id)], [[], [["Slides", COURSE.name]]]);
+
+    // Changing it in one course changes it in all; hiding, only there.
+    await call("PATCH", `materiais/${items[0].id}`, { title: "Novo", text: "Mudou", hidden: true });
+    assert.equal((await call("GET", `materiais/${text}/texto`)).json().text, "Mudou");
+    const first = (await call("GET", `cursos/${one.id}/conteudo`)).json().sections[0].items[0];
+    assert.deepEqual([first.title, first.hidden, first.uses], ["Novo", 0, 3]);
+
+    const cookie = await createPassword("bruno@exemplo.com");
+    const open = async (id) => (await student("GET", `/materiais/${id}`, undefined, { cookie })).statusCode;
+    assert.deepEqual([await open(items[1].id), await open(file)], [200, 404]);
+
+    await call("DELETE", `cursos/${one.id}`, { name: one.name });
+    assert.equal((await call("GET", `materiais/${items[1].id}`)).body, "%PDF-1");
+    assert.deepEqual((await call("GET", `cursos/${three.id}/conteudo`)).json().sections[0].items.map((item) => [item.title, item.uses]), [["Novo", 2]]);
+    await call("DELETE", `secoes/${inTwo}`);
+    const [last] = (await call("GET", `cursos/${three.id}/conteudo`)).json().sections[0].items;
+    assert.equal(last.uses, 1);
+    assert.equal((await call("GET", `materiais/${last.id}/texto`)).json().text, "Mudou");
   });
 
   test("curso livre: autorização e novidades na inscrição, valendo só depois do código e sem trocar a resposta anterior", async () => {
