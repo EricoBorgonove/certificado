@@ -6,10 +6,10 @@ import { studentApi } from "../studentApi";
 import Turnstile from "../Turnstile";
 import { useText, useTitle } from "../text";
 
-/** One login: the admin goes to the panel and the student to their area. */
+/** Login of the students. The admin's still works here until the entrance by the site's panel is confirmed. */
 export default function Entrar() {
   const { t } = useText();
-  const { signIn, isAuthenticated, isLoading } = useAdminAuth();
+  const { signIn } = useAdminAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const [login, setLogin] = useState("");
@@ -21,14 +21,8 @@ export default function Entrar() {
   useTitle(t.studentTitle);
   // Back to the sign-up page of a course, when the login came from there.
   const studentPage = location.state?.studentPage || "/aluno";
-  const adminPage = location.state?.from?.pathname || "/admin";
 
   useEffect(() => {
-    if (isLoading) return undefined;
-    if (isAuthenticated) {
-      navigate(adminPage, { replace: true });
-      return undefined;
-    }
     let active = true;
     studentApi().then((data) => {
       if (active && data.authenticated) navigate(studentPage, { replace: true });
@@ -36,7 +30,7 @@ export default function Entrar() {
     return () => {
       active = false;
     };
-  }, [isLoading, isAuthenticated, navigate, adminPage, studentPage]);
+  }, [navigate, studentPage]);
 
   async function enter(event) {
     event.preventDefault();
@@ -44,7 +38,7 @@ export default function Entrar() {
     const result = await signIn(login, password, await turnstileRef.current.getToken());
     setBusy(false);
     if (!result.ok) setError(t.loginErrors[result.error] ?? t.errorText);
-    else if (result.role === "student") navigate(studentPage, { replace: true });
+    else navigate(result.role === "student" ? studentPage : "/admin", { replace: true });
   }
 
   async function askCode(event) {

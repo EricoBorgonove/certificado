@@ -3,6 +3,7 @@ import {
   burnPasswordCheck,
   createLoginThrottle,
   createSessionStore,
+  hashToken,
   safeEqual,
   SESSION_COOKIE,
   SESSION_COOKIE_PATH,
@@ -82,6 +83,30 @@ export async function registerAdminAuth(app, options) {
     return safeEqual(request.headers[CSRF_HEADER], session.csrfToken);
   }
 
+  const describe = ({ user, csrfToken }) => ({ ok: true, authenticated: true, user, csrfToken });
+
+  async function openSession(request, reply, userId) {
+    // A new id on every login (no session fixation).
+    await sessions.destroy(request.cookies[SESSION_COOKIE]);
+    const { token } = await sessions.create(userId);
+    reply.setCookie(SESSION_COOKIE, token, { ...cookieOptions, maxAge: Math.floor(sessions.absoluteMs / 1000) });
+    return describe(await sessions.read(token));
+  }
+
+  /** Entrance from the site's panel, which already asked for the password and the code. */
+  app.post("/api/admin/acesso", async (request, reply) => {
+    if (!originOk(request)) return fail(reply, 403, "ORIGEM_INVALIDA");
+    try {
+      const userId = await repository.takeTicket(hashToken(String(request.body?.ticket ?? "")), now());
+      if (!userId) return fail(reply, 401, "ACESSO_INVALIDO");
+      request.log.info({ account: "admin" }, "Acesso pelo painel do site");
+      return reply.send(await openSession(request, reply, userId));
+    } catch (error) {
+      logError(request, error, "Falha no acesso pelo painel do site");
+      return fail(reply, 500, "LOGIN_ERRO");
+    }
+  });
+
   app.all("/api/entrar", async (request, reply) => {
     if (request.method !== "POST") return fail(reply, 405, "METHOD_NOT_ALLOWED");
     if (!originOk(request)) return fail(reply, 403, "ORIGEM_INVALIDA");
@@ -122,26 +147,13 @@ export async function registerAdminAuth(app, options) {
 
       takeBack();
       userThrottle.clear(userKey);
-      // One account at a time in the browser.
+      // Each account has its own cookie: one login does not end the other.
       if (student) {
-        reply.clearCookie(SESSION_COOKIE, cookieOptions);
         await students.open(reply, student.id);
         return reply.send({ ok: true, role: "student" });
       }
-      students.forget(reply);
       request.log.info({ account: "admin" }, "Login no painel");
-      await sessions.destroy(request.cookies[SESSION_COOKIE]);
-      // A new id on every login (no session fixation).
-      const { token, csrfToken } = await sessions.create(Number(user.id));
-      reply.setCookie(SESSION_COOKIE, token, { ...cookieOptions, maxAge: Math.floor(sessions.absoluteMs / 1000) });
-
-      return reply.send({
-        ok: true,
-        role: "admin",
-        authenticated: true,
-        user: { id: Number(user.id), username: user.username, displayName: user.display_name },
-        csrfToken,
-      });
+      return reply.send({ ...(await openSession(request, reply, Number(user.id))), role: "admin" });
     } catch (error) {
       takeBack();
       logError(request, error, "Falha no login");
@@ -174,7 +186,7 @@ export async function registerAdminAuth(app, options) {
         if (token) reply.clearCookie(SESSION_COOKIE, cookieOptions);
         return reply.send({ ok: true, authenticated: false, user: null });
       }
-      return reply.send({ ok: true, authenticated: true, user: session.user, csrfToken: session.csrfToken });
+      return reply.send(describe(session));
     } catch (error) {
       logError(request, error, "Falha ao ler a sessão do admin");
       return fail(reply, 500, "ADMIN_SESSAO_ERRO");

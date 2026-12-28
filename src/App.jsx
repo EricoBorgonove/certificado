@@ -1,6 +1,7 @@
 import { lazy, Suspense } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { CookieBanner, Footer, Navbar, ScrollToTop, UiProvider } from "@borgonove/ui";
+import Acesso from "./admin/Acesso";
 import RequireAdmin from "./admin/RequireAdmin";
 import { useAdminAuth } from "./admin/useAdminAuth";
 import Aluno from "./pages/Aluno";
@@ -45,7 +46,8 @@ export default function App() {
               <Route path="/cadastro" element={<Cadastro />} />
               <Route path="/inscricao/:id" element={<Inscricao />} />
               <Route path="/senha" element={<Senha />} />
-              <Route path="/admin/login" element={<Navigate to="/entrar" replace />} />
+              <Route path="/admin/login" element={<Navigate to="/admin" replace />} />
+              <Route path="/admin/acesso" element={<Acesso />} />
               <Route path="/admin" element={<RequireAdmin><AdminCursos /></RequireAdmin>} />
               <Route path="/admin/alunos" element={<RequireAdmin><AdminAlunos /></RequireAdmin>} />
               <Route path="/admin/alunos/:id" element={<RequireAdmin><AdminAluno /></RequireAdmin>} />

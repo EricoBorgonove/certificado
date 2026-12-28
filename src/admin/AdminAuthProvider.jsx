@@ -106,6 +106,26 @@ export function AdminAuthProvider({ children }) {
     }
   }
 
+  /** Entrance from the site's panel, with the ticket it created. Returns whether it worked. */
+  async function signInWithTicket(ticket) {
+    try {
+      const response = await fetch(`${ADMIN_API_BASE}/acesso`, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ticket }),
+      });
+      const data = await parseJsonSafe(response);
+      if (!response.ok || !data.authenticated) return false;
+      setIsAuthenticated(true);
+      setAdminUser(data.user || null);
+      setCsrfToken(data.csrfToken || "");
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   async function signOut() {
     try {
       await fetch(`${ADMIN_API_BASE}/logout`, {
@@ -130,6 +150,7 @@ export function AdminAuthProvider({ children }) {
         adminUser,
         csrfToken,
         signIn,
+        signInWithTicket,
         signOut,
       }}
     >

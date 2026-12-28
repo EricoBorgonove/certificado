@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { beforeEach, describe, test } from "node:test";
 import bcrypt from "bcryptjs";
 import { buildCertificatesApp } from "../server/app.js";
+import { hashToken } from "../server/auth.js";
 import { isValidCpf, normalizeProfile } from "../server/profile.js";
 import { CODE_PATTERN, createCode, longDate, longPeriod, normalizeCode, normalizeCourse, parseStudentLine } from "../server/rules.js";
 import { createTurnstileVerifier } from "../server/turnstile.js";
@@ -165,10 +166,11 @@ describe("API", () => {
   let clock;
   let session;
   let mailer;
+  let authRepository;
 
   beforeEach(async () => {
     clock = Date.parse("2027-01-08T21:00:00Z");
-    const authRepository = createMemoryAuth({ username: "erico", passwordHash: HASH });
+    authRepository = createMemoryAuth({ username: "erico", passwordHash: HASH });
     mailer = {
       sent: [],
       async sendMail(message) {
@@ -228,6 +230,37 @@ describe("API", () => {
     const issued = (await call("POST", `cursos/${course.id}/emitir`)).json();
     return { course, person: issued.participants[0] };
   }
+
+  test("o bilhete do painel do site abre uma sessão, uma vez e dentro do prazo", async () => {
+    const access = (ticket, origin = `https://${HOST}`) =>
+      app.inject({ method: "POST", url: "/api/admin/acesso", headers: { host: HOST, origin }, payload: { ticket } });
+    const issue = (ticket) => authRepository.tickets.set(hashToken(ticket), { expiresAtMs: clock + 60_000 });
+
+    issue("bilhete-1");
+    assert.equal((await access("bilhete-1", "https://outro.com")).statusCode, 403);
+    const opened = await access("bilhete-1");
+    assert.equal(opened.statusCode, 200);
+    const cookie = cookieOf(opened, "borgonove_admin");
+    const courses = await app.inject({ url: "/api/admin/certificados/cursos", headers: { host: HOST, cookie } });
+    assert.equal(courses.statusCode, 200);
+    // The site keeps the same kind of hash in the same table: its cookie must not open this panel.
+    assert.equal(await authRepository.findSession(hashToken(cookie.split("=")[1])), null);
+
+    issue("bilhete-2");
+    clock += 60_000;
+    for (const refused of ["bilhete-1", "bilhete-2", "", undefined]) {
+      const response = await access(refused);
+      assert.deepEqual([response.statusCode, response.json().error, response.headers["set-cookie"]], [401, "ACESSO_INVALIDO", undefined]);
+    }
+  });
+
+  test("entrar como aluno não derruba o login do admin", async () => {
+    const access = await courseWith(["Ana Souza; ana@exemplo.com"]).then(() => askCode("ana@exemplo.com"));
+    await student("POST", "/senha", { code: access.code, password: "senha-da-ana-1" });
+    const response = await app.inject({ method: "POST", url: "/api/entrar", headers: { host: HOST, origin: `https://${HOST}`, cookie: session.cookie }, payload: { username: "ana@exemplo.com", password: "senha-da-ana-1" } });
+    assert.equal(response.json().role, "student");
+    assert.deepEqual([response.headers["set-cookie"]].flat().map((value) => value.split("=")[0]), ["borgonove_aluno"]);
+  });
 
   test("o painel exige login e token", async () => {
     assert.equal((await call("GET", "cursos", undefined, { cookie: "" })).statusCode, 401);
