@@ -36,6 +36,8 @@ export async function registerAdminAuth(app, options) {
     // Students: findStudentByEmail and the sessions of studentAuth.js.
     findStudentByEmail,
     students,
+    // Second step of a student: "ok", "required" or "invalid" (twoFactor.js).
+    checkStudentCode,
     // Throws when the request did not come from a person (turnstile.js).
     requireHuman,
     production = false,
@@ -145,7 +147,14 @@ export async function registerAdminAuth(app, options) {
         return fail(reply, 401, "LOGIN_INVALIDO");
       }
 
+      const secondStep = student ? await checkStudentCode(student.id, body.code) : "ok";
+      if (secondStep === "invalid") {
+        request.log.warn({ account: "aluno" }, "Código de verificação recusado");
+        await wait(loginFailureDelayMs);
+        return fail(reply, 401, "CODIGO_2FA_INVALIDO", "code");
+      }
       takeBack();
+      if (secondStep === "required") return fail(reply, 401, "CODIGO_2FA_NECESSARIO", "code");
       userThrottle.clear(userKey);
       // Each account has its own cookie: one login does not end the other.
       if (student) {

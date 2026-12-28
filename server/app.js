@@ -14,7 +14,9 @@ import { COURSE_TEXT_MAX, MATERIAL_MAX_BYTES } from "../shared/materials.js";
 import { isCourseName } from "../shared/course.js";
 import { formatHours, hasTimes } from "../shared/schedule.js";
 import { isProfileComplete, PROFILE_FIELDS } from "../shared/profile.js";
+import { registerStudentTwoFactor } from "./studentTwoFactor.js";
 import { createTurnstileVerifier } from "./turnstile.js";
+import { checkSecondFactor } from "./twoFactor.js";
 import { buildApprovalEmail, buildCertificateEmail, buildEnrollmentEmail, buildPreEnrollmentEmail, buildSignupNotice, escapeHtml } from "./email.js";
 import { moveId, normalizeFile, normalizeLink, normalizeText, normalizeTitle, sendMaterial } from "./materials.js";
 import { normalizeProfile } from "./profile.js";
@@ -271,6 +273,7 @@ export async function buildCertificatesApp({
       repository: authRepository,
       findStudentByEmail: (email) => repository.findStudentByEmail(email),
       students,
+      checkStudentCode: (id, code) => checkSecondFactor(repository, id, code, now()),
       requireHuman,
       production,
       allowedOrigins,
@@ -293,6 +296,8 @@ export async function buildCertificatesApp({
       logError,
       ...student,
     });
+
+    registerStudentTwoFactor(scope, { repository, students, allowedOrigins, now });
 
     /** The courses and certificates of who is logged in. */
     scope.get("/api/aluno", async (request) => {
@@ -475,8 +480,9 @@ export async function buildCertificatesApp({
         await checkEmailFree(email, student.id);
         await repository.updateStudent(student.id, { name, email });
         if (student.email && student.email !== email) {
-          // The password was created by whoever reads the old address.
+          // The password and the two-step verification were set by whoever reads the old address.
           await repository.setStudentPassword(student.id, null);
+          await repository.deleteTwoFactor(student.id);
           await repository.clearStudentAccess(student.id);
           return Boolean(email);
         }
@@ -821,7 +827,8 @@ export async function buildCertificatesApp({
 
       routes.get("/alunos/:id", async (request) => {
         const student = await studentOf(request.params.id);
-        return { ok: true, student: { ...profileOf(student), id: student.id, news: Boolean(student.news), has_password: student.has_password, approval: student.approval } };
+        const twoFactor = Boolean((await repository.findTwoFactor(student.id))?.enabled_at_ms);
+        return { ok: true, student: { ...profileOf(student), id: student.id, two_factor: twoFactor, news: Boolean(student.news), has_password: student.has_password, approval: student.approval } };
       });
 
       routes.post("/alunos/:id/aprovar", async (request) => {
@@ -854,6 +861,14 @@ export async function buildCertificatesApp({
         const student = await studentOf(request.params.id);
         if (!(await repository.deleteStudent(student.id))) throw new CertificateError("ALUNO_COM_CURSO", 409);
         return studentList();
+      });
+
+      /** For a student who lost both the phone and the recovery codes. */
+      routes.delete("/alunos/:id/duas-etapas", async (request) => {
+        const student = await studentOf(request.params.id);
+        await repository.deleteTwoFactor(student.id);
+        request.log.warn({ studentId: student.id }, "Verificação em duas etapas do aluno desativada pelo painel");
+        return { ok: true };
       });
 
       routes.post("/alunos/:id/convite", async (request) => {

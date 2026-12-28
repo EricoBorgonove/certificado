@@ -84,6 +84,20 @@ CREATE TABLE IF NOT EXISTS cert_student_sessions (
   CONSTRAINT fk_cert_student_sessions_student FOREIGN KEY (student_id) REFERENCES cert_students (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- Two-step verification, which each student may turn on. No row, or enabled_at_ms NULL: off.
+CREATE TABLE IF NOT EXISTS cert_student_two_factor (
+  student_id INT UNSIGNED NOT NULL,
+  -- Base32. The server needs it to check the codes, so it cannot be a hash.
+  secret VARCHAR(64) NOT NULL,
+  enabled_at_ms BIGINT UNSIGNED NULL,
+  -- 30-second step of the last code used: a code is never accepted twice.
+  last_step BIGINT UNSIGNED NOT NULL DEFAULT 0,
+  -- SHA-256 of the unused recovery codes, separated by commas.
+  recovery_hashes VARCHAR(1000) NOT NULL DEFAULT '',
+  PRIMARY KEY (student_id),
+  CONSTRAINT fk_cert_student_two_factor_student FOREIGN KEY (student_id) REFERENCES cert_students (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- The parts of the content of a course, in the order the admin chose.
 CREATE TABLE IF NOT EXISTS cert_sections (
   id INT UNSIGNED NOT NULL AUTO_INCREMENT,
