@@ -4,10 +4,14 @@ const SITE = "https://www.borgonove.com https://borgonove.com https://borgonove.
 // The check that the visitor is not a robot, in the login and in the sign-up.
 const TURNSTILE = "https://challenges.cloudflare.com";
 
+// The videos of the courses.
+const YOUTUBE = "https://www.youtube-nocookie.com";
+
 export const CONTENT_SECURITY_POLICY = [
   "default-src 'self'",
   `script-src 'self' ${TURNSTILE}`,
-  `frame-src ${TURNSTILE}`,
+  // 'self': the PDFs of the courses.
+  `frame-src 'self' ${TURNSTILE} ${YOUTUBE}`,
   `connect-src 'self' ${TURNSTILE} ${SITE}`,
   // https: for the images pasted in the text of a course, as in the blog.
   "img-src 'self' data: blob: https:",
@@ -18,6 +22,12 @@ export const CONTENT_SECURITY_POLICY = [
   "form-action 'self'",
   "frame-ancestors 'none'",
 ].join("; ");
+
+/** For the answers that the pages of this site show in a frame. */
+export const FRAMED_BY_SITE = {
+  "Content-Security-Policy": CONTENT_SECURITY_POLICY.replace("frame-ancestors 'none'", "frame-ancestors 'self'"),
+  "X-Frame-Options": "SAMEORIGIN",
+};
 
 export function securityHeaders({ production }) {
   const headers = {
