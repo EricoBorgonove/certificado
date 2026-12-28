@@ -270,7 +270,15 @@ export function createMemoryCertificates() {
 export function createMemoryAuth({ username, passwordHash }) {
   const user = { id: 1, username, display_name: username, password_hash: passwordHash, is_active: 1 };
   const sessions = new Map();
+  const tickets = new Map();
   return {
+    tickets,
+    async takeTicket(idHash, nowMs) {
+      const ticket = tickets.get(idHash);
+      if (!ticket || ticket.expiresAtMs <= nowMs) return null;
+      tickets.delete(idHash);
+      return user.id;
+    },
     async findUserByUsername(name) {
       return name === username ? { ...user } : null;
     },

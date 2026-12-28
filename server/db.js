@@ -50,7 +50,8 @@ export function createPool(config) {
 
 /**
  * Login. The users and sessions are the site's (tables admin_users and
- * admin_sessions, created by the site): same user name and password.
+ * admin_sessions, created by the site): same user name and password. The
+ * tickets (admin_tickets) are how the site's panel opens this one.
  */
 export function createAuthRepository(pool) {
   async function rows(sql, params = []) {
@@ -65,6 +66,18 @@ export function createAuthRepository(pool) {
         [username],
       );
       return user ?? null;
+    },
+
+    /** The user of a ticket of the site, or null. It works once, even with requests at the same time. */
+    async takeTicket(idHash, nowMs) {
+      const [ticket] = await rows(
+        `SELECT t.user_id FROM admin_tickets t JOIN admin_users u ON u.id = t.user_id
+        WHERE t.id_hash = ? AND t.system_name = 'certificados' AND t.expires_at_ms > ? AND u.is_active = 1`,
+        [idHash, nowMs],
+      );
+      if (!ticket) return null;
+      const { affectedRows } = await rows("DELETE FROM admin_tickets WHERE id_hash = ?", [idHash]);
+      return affectedRows === 1 ? Number(ticket.user_id) : null;
     },
 
     async createSession({ idHash, userId, csrfToken, createdAtMs, expiresAtMs }) {

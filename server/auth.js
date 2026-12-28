@@ -42,6 +42,12 @@ export function hashToken(token) {
   return createHash("sha256").update(token).digest("hex");
 }
 
+/**
+ * The table of sessions is shared with the site, where the password alone opens
+ * the panel. With its own prefix here, a cookie of the site is no session.
+ */
+const hashSession = (token) => hashToken(`certificados:${token}`);
+
 export function safeEqual(a, b) {
   if (typeof a !== "string" || typeof b !== "string") return false;
   const left = Buffer.from(a);
@@ -109,7 +115,7 @@ export function createSessionStore({
       const createdAtMs = now();
       await repository.deleteExpiredSessions({ nowMs: createdAtMs, idleCutoffMs: createdAtMs - idleMs });
       await repository.createSession({
-        idHash: hashToken(token),
+        idHash: hashSession(token),
         userId,
         csrfToken,
         createdAtMs,
@@ -121,7 +127,7 @@ export function createSessionStore({
     /** The live session for this cookie value, or null. */
     async read(token) {
       if (typeof token !== "string" || token.length < 20 || token.length > 100) return null;
-      const idHash = hashToken(token);
+      const idHash = hashSession(token);
       const session = await repository.findSession(idHash);
       if (!session) return null;
 
@@ -142,7 +148,7 @@ export function createSessionStore({
     },
 
     async destroy(token) {
-      if (typeof token === "string" && token) await repository.deleteSession(hashToken(token));
+      if (typeof token === "string" && token) await repository.deleteSession(hashSession(token));
     },
   };
 }
