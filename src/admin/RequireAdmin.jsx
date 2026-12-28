@@ -1,27 +1,28 @@
-import { PageTemplate, Panel } from "@borgonove/ui";
-import { Navigate, useLocation } from "react-router-dom";
-import { useTranslation } from "react-i18next";
+import { useEffect } from "react";
+import { PageTemplate, Panel, useUi } from "@borgonove/ui";
+import { useLocation } from "react-router-dom";
+import { useText } from "../text";
+import { saveReturnPage } from "./returnPage";
 import { useAdminAuth } from "./useAdminAuth";
 
+/** Without a session, goes to the site's panel, the only entrance of the admin. */
 export default function RequireAdmin({ children }) {
-  const { i18n } = useTranslation();
+  const { t } = useText();
+  const { origins } = useUi();
   const { isAuthenticated, isLoading } = useAdminAuth();
-  const location = useLocation();
-  const isEn = i18n.resolvedLanguage?.startsWith("en");
+  const { pathname } = useLocation();
+  const leaving = !isLoading && !isAuthenticated;
 
-  if (isLoading) {
-    return (
-      <PageTemplate className="flex items-center justify-center">
-        <Panel as="div" layout="plain" className="text-sm text-slate-300">
-          {isEn ? "Loading protected access..." : "Carregando acesso protegido..."}
-        </Panel>
-      </PageTemplate>
-    );
-  }
+  useEffect(() => {
+    if (!leaving) return;
+    saveReturnPage(pathname);
+    window.location.replace(`${origins.site}/admin`);
+  }, [leaving, pathname, origins.site]);
 
-  if (!isAuthenticated) {
-    return <Navigate to="/entrar" replace state={{ from: location }} />;
-  }
-
-  return children;
+  if (isAuthenticated) return children;
+  return (
+    <PageTemplate className="flex items-center justify-center">
+      <Panel as="div" layout="plain" className="text-sm text-slate-300">{t.accessOpening}</Panel>
+    </PageTemplate>
+  );
 }
