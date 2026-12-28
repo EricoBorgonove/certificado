@@ -2,7 +2,7 @@
 
 Aplicação de certificados.borgonove.com: valida o código, gera o PDF e tem a área do aluno e o painel de emissão.
 O menu, o rodapé e o tema vêm do pacote [@borgonove/ui](https://github.com/EricoBorgonove/borgonove-ui),
-o mesmo do site. O login usa os usuários do admin do site.
+o mesmo do site. O painel usa os usuários do admin do site.
 
 ## Desenvolvimento
 
@@ -24,14 +24,16 @@ npm test
    `NOTIFY_TO`, o endereço que recebe o aviso de nova inscrição (sem ela, vai para `MAIL_TO`).
 4. **Domains**: `certificados.borgonove.com`, porta `3000`, HTTPS ligado.
 
-As tabelas `cert_*` são criadas quando a aplicação inicia. `admin_users` e `admin_sessions` são
+As tabelas `cert_*` são criadas quando a aplicação inicia. `admin_users`, `admin_sessions` e `admin_tickets` são
 do site (`npm run db:migrate` e `npm run admin:create`, lá). Na primeira vez, a lista de alunos da versão anterior vira cadastro e
 matrícula; quem estava presente ganha a chamada do dia do curso.
 
 ## Uso
 
-O login é um só, em `/entrar` ("Área do aluno" no menu). Com o usuário e a senha do admin do site, abre o
-painel; com o e-mail e a senha do aluno, a área dele. As permissões são separadas no servidor.
+O painel abre pelo do site: em www.borgonove.com/admin, escolha **Certificados** e digite o código do aplicativo
+autenticador. O site cria um bilhete (tabela `admin_tickets`), que vale 60 segundos e uma vez, e esta aplicação o troca por
+uma sessão em `/admin/acesso`. Sem sessão, qualquer página de `/admin` leva ao painel do site. Os alunos entram em `/entrar`
+("Área do aluno" no menu). Por enquanto, o usuário e a senha do admin também entram ali.
 
 1. **Alunos** (`/admin/alunos`). Há três entradas, e em todas o aluno confirma o e-mail com um código e cria a senha:
    - **Você cadastra** todos os dados, em **Novo aluno**.
