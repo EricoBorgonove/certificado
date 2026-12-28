@@ -71,6 +71,9 @@ uma sessão em `/admin/acesso`. Sem sessão, qualquer página de `/admin` leva a
   para a turma. Cada aluno recebe o link e o PDF; quem já recebeu não entra no próximo envio.
 - **CPF e e-mail**: depois de salvo, o CPF só muda pelo painel. O e-mail novo vale só depois do código enviado a ele. Se o aluno
   troca, entra com a mesma senha; se você troca, ele cria a senha de novo.
+- **Duas etapas do aluno**: opcional, em **Segurança**, na área do aluno. Com ela, o login pede o código do aplicativo autenticador ou um dos
+  8 códigos de recuperação, também depois de trocar a senha por e-mail. Se o aluno perder o celular e os códigos, desative no cadastro
+  dele, em **Alunos**. Trocar o e-mail do aluno pelo painel também desativa.
 - **Arquivos**: ficam no banco, sem volume no Dokploy, e entram no backup dele. Os tipos aceitos e o limite estão em
   `shared/materials.js`.
 - **Divulgação**: ao completar o cadastro, ou na inscrição do curso livre, abaixo da autorização de uso dos dados, o aluno responde se quer receber novidades e ofertas (nada vem marcado), e muda a resposta quando quiser em **Meus dados** ou, sem o cadastro completo, em **Novidades por e-mail**. Em **Alunos**,
