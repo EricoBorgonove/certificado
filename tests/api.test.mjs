@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { beforeEach, describe, test } from "node:test";
-import bcrypt from "bcryptjs";
 import { buildCertificatesApp } from "../server/app.js";
 import { hashToken } from "../server/auth.js";
 import { isValidCpf, normalizeProfile } from "../server/profile.js";
@@ -11,8 +10,6 @@ import { stepAt, toBase32, totpAt } from "../server/twoFactor.js";
 import { createMemoryAuth, createMemoryCertificates } from "./memoryRepository.mjs";
 
 const HOST = "certificados.borgonove.com";
-const PASSWORD = "senha-correta-123";
-const HASH = bcrypt.hashSync(PASSWORD, 4);
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgAHggJ/PchI7wAAAABJRU5ErkJggg==";
 const COURSE = {
   name: "Imersão em Escrita Científica com IA",
@@ -130,7 +127,7 @@ describe("Cloudflare Turnstile", () => {
     const app = await buildCertificatesApp({
       mailer: { sendMail: async (message) => sent.push(message) },
       mail: { from: "contato@borgonove.com" },
-      authRepository: createMemoryAuth({ username: "erico", passwordHash: HASH }),
+      authRepository: createMemoryAuth("erico"),
       repository: createMemoryCertificates(),
       logger: false,
       turnstileSecret: "segredo",
@@ -138,8 +135,9 @@ describe("Cloudflare Turnstile", () => {
       admin: { loginFailureDelayMs: 0 },
     });
     const post = (url, payload) => app.inject({ method: "POST", url, headers: { host: HOST, origin: `https://${HOST}` }, payload });
-    for (const [url, payload] of [
-      ["/api/entrar", { username: "erico", password: PASSWORD }],
+    for (const [url, payload, status = 200] of [
+      // Past the check, there is no such student.
+      ["/api/entrar", { email: "ana@exemplo.com", password: "senha-da-ana" }, 401],
       ["/api/aluno/cadastro/novo", { name: "Ana Souza", email: "ana@exemplo.com" }],
       ["/api/aluno/senha/pedir", { email: "ana@exemplo.com" }],
     ]) {
@@ -151,7 +149,7 @@ describe("Cloudflare Turnstile", () => {
       }
       await new Promise((resolve) => setImmediate(resolve));
       assert.equal(sent.length, before);
-      assert.equal((await post(url, { ...payload, turnstileToken: "pessoa" })).statusCode, 200);
+      assert.equal((await post(url, { ...payload, turnstileToken: "pessoa" })).statusCode, status);
       await new Promise((resolve) => setImmediate(resolve));
     }
     assert.equal(sent.length, 2);
@@ -171,7 +169,7 @@ describe("API", () => {
 
   beforeEach(async () => {
     clock = Date.parse("2027-01-08T21:00:00Z");
-    authRepository = createMemoryAuth({ username: "erico", passwordHash: HASH });
+    authRepository = createMemoryAuth("erico");
     mailer = {
       sent: [],
       async sendMail(message) {
@@ -189,11 +187,12 @@ describe("API", () => {
       lookupLimit: { limit: 10, windowMs: 60_000 },
       admin: { loginFailureDelayMs: 0 },
     });
+    authRepository.tickets.set(hashToken("bilhete"), { expiresAtMs: clock + 60_000 });
     const login = await app.inject({
       method: "POST",
-      url: "/api/entrar",
+      url: "/api/admin/acesso",
       headers: { host: HOST, origin: `https://${HOST}` },
-      payload: { username: "erico", password: PASSWORD },
+      payload: { ticket: "bilhete" },
     });
     session = { cookie: cookieOf(login, "borgonove_admin"), csrf: login.json().csrfToken };
   });
@@ -258,8 +257,8 @@ describe("API", () => {
   test("entrar como aluno não derruba o login do admin", async () => {
     const access = await courseWith(["Ana Souza; ana@exemplo.com"]).then(() => askCode("ana@exemplo.com"));
     await student("POST", "/senha", { code: access.code, password: "senha-da-ana-1" });
-    const response = await app.inject({ method: "POST", url: "/api/entrar", headers: { host: HOST, origin: `https://${HOST}`, cookie: session.cookie }, payload: { username: "ana@exemplo.com", password: "senha-da-ana-1" } });
-    assert.equal(response.json().role, "student");
+    const response = await app.inject({ method: "POST", url: "/api/entrar", headers: { host: HOST, origin: `https://${HOST}`, cookie: session.cookie }, payload: { email: "ana@exemplo.com", password: "senha-da-ana-1" } });
+    assert.equal(response.json().ok, true);
     assert.deepEqual([response.headers["set-cookie"]].flat().map((value) => value.split("=")[0]), ["borgonove_aluno"]);
   });
 
@@ -374,15 +373,17 @@ describe("API", () => {
   function student(method, url, payload, headers = {}) {
     return app.inject({ method, url: `/api/aluno${url}`, headers: { host: HOST, origin: `https://${HOST}`, ...headers }, payload });
   }
-  function signIn(username, password) {
-    return app.inject({ method: "POST", url: "/api/entrar", headers: { host: HOST, origin: `https://${HOST}` }, payload: { username, password } });
+  function signIn(email, password) {
+    return app.inject({ method: "POST", url: "/api/entrar", headers: { host: HOST, origin: `https://${HOST}` }, payload: { email, password } });
   }
 
   test("tentativas simultâneas não passam do limite, e acertar não gasta tentativa", async () => {
-    for (let i = 0; i < 8; i += 1) assert.equal((await signIn("erico", PASSWORD)).statusCode, 200);
-    const results = await Promise.all(Array.from({ length: 12 }, () => signIn("erico", "errada")));
+    await courseWith(["Ana Souza; ana@exemplo.com"]);
+    await createPassword("ana@exemplo.com", "senha-da-ana");
+    for (let i = 0; i < 8; i += 1) assert.equal((await signIn("ana@exemplo.com", "senha-da-ana")).statusCode, 200);
+    const results = await Promise.all(Array.from({ length: 12 }, () => signIn("ana@exemplo.com", "errada")));
     assert.equal(results.filter(({ statusCode }) => statusCode === 401).length, 5);
-    assert.equal((await signIn("erico", PASSWORD)).statusCode, 429);
+    assert.equal((await signIn("ana@exemplo.com", "senha-da-ana")).statusCode, 429);
   });
 
   test("senhas fáceis são recusadas sem gastar o código", async () => {
@@ -411,13 +412,13 @@ describe("API", () => {
     return cookieOf(await student("POST", "/senha", { code, password }));
   }
 
-  test("o aluno cria a senha pelo código, entra no mesmo login e vê só os próprios cursos", async () => {
+  test("o aluno cria a senha pelo código, entra e vê só os próprios cursos", async () => {
     const { course, participants } = await courseWith(["Ana Souza; ana@exemplo.com", "Bruno Lima; bruno@exemplo.com"]);
     assert.equal((await signIn("ana@exemplo.com", "senha-da-ana")).statusCode, 401);
     await createPassword("Ana@Exemplo.com ");
 
     const login = await signIn("Ana@exemplo.com", "senha-da-ana");
-    assert.deepEqual(login.json(), { ok: true, role: "student" });
+    assert.deepEqual(login.json(), { ok: true });
     const ana = { cookie: cookieOf(login) };
     const area = (await student("GET", "", undefined, ana)).json();
     assert.deepEqual([area.student.name, area.courses.map((item) => [item.course, item.status, item.code])], ["Ana Souza", [[COURSE.name, "enrolled", undefined]]]);
@@ -438,7 +439,7 @@ describe("API", () => {
     const SENHA = "senha-da-ana";
     const twoSteps = (cookie, body) => student(body ? "POST" : "GET", "/duas-etapas", body, { cookie });
     const enter = (code, password = SENHA) =>
-      app.inject({ method: "POST", url: "/api/entrar", headers: { host: HOST, origin: `https://${HOST}` }, payload: { username: EMAIL, password, code } });
+      app.inject({ method: "POST", url: "/api/entrar", headers: { host: HOST, origin: `https://${HOST}` }, payload: { email: EMAIL, password, code } });
     /** Turned on, with the clock already in the next code. */
     async function turnOn() {
       const { participants } = await courseWith([`Ana Souza; ${EMAIL}`]);
@@ -478,7 +479,7 @@ describe("API", () => {
       // The wrong password says nothing about the second step.
       assert.equal((await enter(codeNow(), "errada")).json().error, "LOGIN_INVALIDO");
       const code = codeNow();
-      assert.equal((await enter(code)).json().role, "student");
+      assert.equal((await enter(code)).json().ok, true);
       assert.equal((await enter(code)).json().error, "CODIGO_2FA_INVALIDO");
       assert.equal((await enter(recoveryCodes[0].toLowerCase())).statusCode, 200);
       assert.equal((await enter(recoveryCodes[0])).json().error, "CODIGO_2FA_INVALIDO");
@@ -519,13 +520,17 @@ describe("API", () => {
     });
   });
 
+  test("o login dos alunos não aceita o usuário do admin", async () => {
+    const response = await signIn("erico", "senha-do-site");
+    assert.deepEqual([response.statusCode, response.json().error, response.headers["set-cookie"]], [401, "LOGIN_INVALIDO", undefined]);
+  });
+
   test("a sessão do aluno não abre o painel", async () => {
     await courseWith(["Ana Souza; ana@exemplo.com"]);
     const cookie = await createPassword("ana@exemplo.com");
     for (const value of [cookie, cookie.replace("borgonove_aluno", "borgonove_admin")]) {
       assert.equal((await call("GET", "alunos", undefined, { cookie: value })).statusCode, 401);
     }
-    assert.equal((await signIn("erico", PASSWORD)).json().role, "admin");
   });
 
   test("pedir o código não revela se o e-mail está cadastrado", async () => {

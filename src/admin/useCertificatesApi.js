@@ -1,5 +1,4 @@
 import { useCallback } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
 import { useAdminAuth } from "./useAdminAuth";
 
 const ERRORS = {
@@ -42,9 +41,7 @@ const ERRORS = {
 
 /** Calls the admin API. Resolves to { ok, data, message } and never throws. */
 export function useCertificatesApi() {
-  const { csrfToken } = useAdminAuth();
-  const navigate = useNavigate();
-  const location = useLocation();
+  const { csrfToken, expire } = useAdminAuth();
 
   return useCallback(
     async (path, { method = "GET", body, file } = {}) => {
@@ -60,13 +57,13 @@ export function useCertificatesApi() {
           body: file ?? (body === undefined ? undefined : JSON.stringify(body)),
         });
         const data = await response.json();
-        if (response.status === 401) navigate("/entrar", { replace: true, state: { from: location } });
+        if (response.status === 401) expire();
         const ok = response.ok && data.ok === true;
         return { ok, data, message: ok ? "" : (ERRORS[data.error] ?? "Não foi possível concluir. Tente de novo.") };
       } catch {
         return { ok: false, data: {}, message: "O servidor não respondeu. Tente de novo." };
       }
     },
-    [csrfToken, navigate, location],
+    [csrfToken, expire],
   );
 }

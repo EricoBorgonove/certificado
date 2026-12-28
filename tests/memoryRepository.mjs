@@ -295,8 +295,8 @@ export function createMemoryCertificates() {
 }
 
 /** In-memory stand-in for createAuthRepository, with one user. */
-export function createMemoryAuth({ username, passwordHash }) {
-  const user = { id: 1, username, display_name: username, password_hash: passwordHash, is_active: 1 };
+export function createMemoryAuth(username) {
+  const user = { id: 1, username, display_name: username, is_active: 1 };
   const sessions = new Map();
   const tickets = new Map();
   return {
@@ -306,9 +306,6 @@ export function createMemoryAuth({ username, passwordHash }) {
       if (!ticket || ticket.expiresAtMs <= nowMs) return null;
       tickets.delete(idHash);
       return user.id;
-    },
-    async findUserByUsername(name) {
-      return name === username ? { ...user } : null;
     },
     async createSession({ idHash, userId, csrfToken, createdAtMs, expiresAtMs }) {
       sessions.set(idHash, {

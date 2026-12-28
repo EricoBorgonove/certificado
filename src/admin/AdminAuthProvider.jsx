@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { AdminAuthContext } from "./adminAuthContext";
 
 const ADMIN_API_BASE = "/api/admin";
@@ -66,46 +66,12 @@ export function AdminAuthProvider({ children }) {
     };
   }, []);
 
-  async function signIn(username, password, turnstileToken, code) {
-    try {
-      const response = await fetch("/api/entrar", {
-        method: "POST",
-        credentials: "same-origin",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          username: username.trim(),
-          password,
-          turnstileToken,
-          code,
-        }),
-      });
-      const data = await parseJsonSafe(response);
-
-      if (response.ok && data?.role === "student") {
-        return { ok: true, role: "student" };
-      }
-
-      if (response.ok && data?.ok && data?.authenticated) {
-        setIsAuthenticated(true);
-        setAdminUser(data.user || null);
-        setCsrfToken(data.csrfToken || "");
-        return { ok: true, role: "admin" };
-      }
-
-      setIsAuthenticated(false);
-      setAdminUser(null);
-      return {
-        ok: false,
-        error: data?.error || "LOGIN_INVALIDO",
-      };
-    } catch {
-      setIsAuthenticated(false);
-      setAdminUser(null);
-      return { ok: false, error: "NETWORK_ERROR" };
-    }
-  }
+  /** The session ended on the server: RequireAdmin then leads to the site's panel. */
+  const expire = useCallback(() => {
+    setIsAuthenticated(false);
+    setAdminUser(null);
+    setCsrfToken("");
+  }, []);
 
   /** Entrance from the site's panel, with the ticket it created. Returns whether it worked. */
   async function signInWithTicket(ticket) {
@@ -150,7 +116,7 @@ export function AdminAuthProvider({ children }) {
         isLoading,
         adminUser,
         csrfToken,
-        signIn,
+        expire,
         signInWithTicket,
         signOut,
       }}

@@ -49,9 +49,9 @@ export function createPool(config) {
 }
 
 /**
- * Login. The users and sessions are the site's (tables admin_users and
- * admin_sessions, created by the site): same user name and password. The
- * tickets (admin_tickets) are how the site's panel opens this one.
+ * Entrance of the admin. The users and sessions are the site's (tables
+ * admin_users and admin_sessions, created by the site). The tickets
+ * (admin_tickets) are how the site's panel opens this one.
  */
 export function createAuthRepository(pool) {
   async function rows(sql, params = []) {
@@ -60,14 +60,6 @@ export function createAuthRepository(pool) {
   }
 
   return {
-    async findUserByUsername(username) {
-      const [user] = await rows(
-        "SELECT id, username, display_name, password_hash, is_active FROM admin_users WHERE username = ? LIMIT 1",
-        [username],
-      );
-      return user ?? null;
-    },
-
     /** The user of a ticket of the site, or null. It works once, even with requests at the same time. */
     async takeTicket(idHash, nowMs) {
       const [ticket] = await rows(
