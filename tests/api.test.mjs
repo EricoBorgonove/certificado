@@ -7,6 +7,7 @@ import { isValidCpf, normalizeProfile } from "../server/profile.js";
 import { CODE_PATTERN, createCode, longDate, longPeriod, normalizeCode, normalizeCourse, parseStudentLine } from "../server/rules.js";
 import { createTurnstileVerifier } from "../server/turnstile.js";
 import { schemaStatements } from "../server/repository.js";
+import { stepAt, toBase32, totpAt } from "../server/twoFactor.js";
 import { createMemoryAuth, createMemoryCertificates } from "./memoryRepository.mjs";
 
 const HOST = "certificados.borgonove.com";
@@ -79,7 +80,7 @@ describe("regras", () => {
 
   test("o esquema cria só as tabelas dos certificados", () => {
     const statements = schemaStatements();
-    assert.equal(statements.length, 10);
+    assert.equal(statements.length, 11);
     for (const statement of statements) assert.match(statement, /^CREATE TABLE IF NOT EXISTS cert_/);
   });
 });
@@ -430,6 +431,92 @@ describe("API", () => {
 
     await student("POST", "/sair", {}, ana);
     assert.deepEqual((await student("GET", "", undefined, ana)).json(), { ok: true, authenticated: false });
+  });
+
+  describe("duas etapas do aluno", () => {
+    const EMAIL = "ana@exemplo.com";
+    const SENHA = "senha-da-ana";
+    const twoSteps = (cookie, body) => student(body ? "POST" : "GET", "/duas-etapas", body, { cookie });
+    const enter = (code, password = SENHA) =>
+      app.inject({ method: "POST", url: "/api/entrar", headers: { host: HOST, origin: `https://${HOST}` }, payload: { username: EMAIL, password, code } });
+    /** Turned on, with the clock already in the next code. */
+    async function turnOn() {
+      const { participants } = await courseWith([`Ana Souza; ${EMAIL}`]);
+      const old = await createPassword(EMAIL);
+      const { secret, qrCode } = (await twoSteps(old, { action: "start", password: SENHA })).json();
+      assert.match(qrCode, /^data:image\/png/);
+      const confirmed = await twoSteps(old, { action: "confirm", code: totpAt(secret, stepAt(clock)) });
+      clock += 30_000;
+      return { id: participants[0].student_id, old, cookie: cookieOf(confirmed), recoveryCodes: confirmed.json().recoveryCodes, codeNow: () => totpAt(secret, stepAt(clock)) };
+    }
+
+    test("o código segue a RFC 6238", () => {
+      const secret = toBase32(Buffer.from("12345678901234567890"));
+      assert.deepEqual([59, 1111111109, 20000000000].map((seconds) => totpAt(secret, stepAt(seconds * 1000))), ["287082", "081804", "353130"]);
+    });
+
+    test("é opcional: começar sem confirmar, ou não ativar, não muda o login", async () => {
+      await courseWith([`Ana Souza; ${EMAIL}`]);
+      const cookie = await createPassword(EMAIL);
+      assert.equal((await twoSteps(cookie)).json().enabled, false);
+      assert.equal((await twoSteps(cookie, { action: "start", password: "errada" })).json().error, "SENHA_INCORRETA");
+      assert.equal((await twoSteps(cookie, { action: "confirm", code: "123456" })).json().error, "CODIGO_2FA_INVALIDO");
+      assert.equal((await twoSteps(cookie, { action: "start", password: SENHA })).statusCode, 200);
+      assert.equal((await enter()).statusCode, 200);
+      assert.equal((await student("GET", "/duas-etapas")).statusCode, 401);
+      assert.equal((await student("POST", "/duas-etapas", { action: "start", password: SENHA }, { cookie, origin: "https://outro.com" })).statusCode, 403);
+    });
+
+    test("ativada, o login pede o código, que vale uma vez, e as outras sessões terminam", async () => {
+      const { old, cookie, recoveryCodes, codeNow } = await turnOn();
+      assert.equal(recoveryCodes.length, 8);
+      assert.equal((await student("GET", "", undefined, { cookie: old })).json().authenticated, false);
+      assert.deepEqual((await twoSteps(cookie)).json(), { ok: true, enabled: true, recoveryLeft: 8 });
+
+      const asked = await enter();
+      assert.deepEqual([asked.statusCode, asked.json().error, asked.headers["set-cookie"]], [401, "CODIGO_2FA_NECESSARIO", undefined]);
+      // The wrong password says nothing about the second step.
+      assert.equal((await enter(codeNow(), "errada")).json().error, "LOGIN_INVALIDO");
+      const code = codeNow();
+      assert.equal((await enter(code)).json().role, "student");
+      assert.equal((await enter(code)).json().error, "CODIGO_2FA_INVALIDO");
+      assert.equal((await enter(recoveryCodes[0].toLowerCase())).statusCode, 200);
+      assert.equal((await enter(recoveryCodes[0])).json().error, "CODIGO_2FA_INVALIDO");
+      assert.equal((await twoSteps(cookie)).json().recoveryLeft, 7);
+    });
+
+    test("errar o código tem limite; ser perguntado não gasta tentativa", async () => {
+      const { codeNow } = await turnOn();
+      for (let i = 0; i < 8; i += 1) assert.equal((await enter()).json().error, "CODIGO_2FA_NECESSARIO");
+      for (let i = 0; i < 5; i += 1) assert.equal((await enter("ABCDE")).statusCode, 401);
+      assert.equal((await enter(codeNow())).statusCode, 429);
+    });
+
+    test("trocar a senha pelo e-mail não pula a segunda etapa", async () => {
+      const { codeNow } = await turnOn();
+      const { code } = await askCode(EMAIL);
+      const changed = await student("POST", "/senha", { code, password: "outra-senha-1" });
+      assert.deepEqual([changed.json(), changed.headers["set-cookie"]], [{ ok: true, signedIn: false }, undefined]);
+      assert.equal((await enter(undefined, "outra-senha-1")).json().error, "CODIGO_2FA_NECESSARIO");
+      assert.equal((await enter(codeNow(), "outra-senha-1")).statusCode, 200);
+    });
+
+    test("desativar exige senha e código; o painel desativa para quem perdeu o celular", async () => {
+      const { id, cookie, codeNow } = await turnOn();
+      assert.equal((await twoSteps(cookie, { action: "disable", password: SENHA })).json().error, "CODIGO_2FA_INVALIDO");
+      assert.equal((await twoSteps(cookie, { action: "disable", password: "errada", code: codeNow() })).json().error, "SENHA_INCORRETA");
+      assert.equal((await call("GET", `alunos/${id}`)).json().student.two_factor, true);
+      assert.equal((await call("DELETE", `alunos/${id}/duas-etapas`, undefined, { "x-csrf-token": "x" })).statusCode, 403);
+      assert.equal((await call("DELETE", `alunos/${id}/duas-etapas`)).statusCode, 200);
+      assert.equal((await call("GET", `alunos/${id}`)).json().student.two_factor, false);
+      assert.equal((await enter()).statusCode, 200);
+    });
+
+    test("trocar o e-mail pelo painel também desativa: era de quem lia o endereço antigo", async () => {
+      const { id } = await turnOn();
+      await call("PUT", `alunos/${id}`, { name: "Ana Souza", email: "nova@exemplo.com" });
+      assert.equal((await call("GET", `alunos/${id}`)).json().student.two_factor, false);
+    });
   });
 
   test("a sessão do aluno não abre o painel", async () => {

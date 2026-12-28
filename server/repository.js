@@ -683,6 +683,49 @@ export function createCertificateRepository(pool) {
       await rows("DELETE FROM cert_student_sessions WHERE id_hash = ?", [idHash]);
     },
 
+    // --- Two-step verification of the student
+    async findTwoFactor(studentId) {
+      const [factor] = await rows("SELECT secret, enabled_at_ms, recovery_hashes FROM cert_student_two_factor WHERE student_id = ?", [studentId]);
+      return factor ? { ...factor, recovery_hashes: factor.recovery_hashes.split(",").filter(Boolean) } : null;
+    },
+
+    /** False when this code, or a later one, was already used. */
+    async useTwoFactorStep(studentId, step) {
+      const result = await rows("UPDATE cert_student_two_factor SET last_step = ? WHERE student_id = ? AND last_step < ?", [step, studentId, step]);
+      return result.affectedRows === 1;
+    },
+
+    /** False when another login used a code meanwhile. */
+    async replaceRecoveryHashes(studentId, current, next) {
+      const result = await rows("UPDATE cert_student_two_factor SET recovery_hashes = ? WHERE student_id = ? AND recovery_hashes = ?", [
+        next.join(","),
+        studentId,
+        current.join(","),
+      ]);
+      return result.affectedRows === 1;
+    },
+
+    /** A new secret, which only counts once the student confirms a code (enableTwoFactor). */
+    async savePendingTwoFactor(studentId, secret) {
+      await rows(
+        `INSERT INTO cert_student_two_factor (student_id, secret) VALUES (?, ?)
+        ON DUPLICATE KEY UPDATE secret = IF(enabled_at_ms IS NULL, VALUES(secret), secret)`,
+        [studentId, secret],
+      );
+    },
+
+    async enableTwoFactor(studentId, { nowMs, step, recoveryHashes }) {
+      const result = await rows(
+        "UPDATE cert_student_two_factor SET enabled_at_ms = ?, last_step = ?, recovery_hashes = ? WHERE student_id = ? AND enabled_at_ms IS NULL",
+        [nowMs, step, recoveryHashes.join(","), studentId],
+      );
+      return result.affectedRows === 1;
+    },
+
+    async deleteTwoFactor(studentId) {
+      await rows("DELETE FROM cert_student_two_factor WHERE student_id = ?", [studentId]);
+    },
+
     /** Also removes who signed up alone and, after 7 days, never confirmed the e-mail. */
     async deleteExpiredStudentAccess(nowMs) {
       await rows(

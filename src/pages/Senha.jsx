@@ -25,7 +25,8 @@ export default function Senha() {
     setBusy(true);
     const result = await studentApi("/senha", { code, password });
     setBusy(false);
-    if (result.ok) navigate("/aluno", { replace: true });
+    // With the two-step verification on, the login still asks for the code of the app.
+    if (result.ok) navigate(result.signedIn ? "/aluno" : "/entrar", { replace: true, state: result.signedIn ? null : { passwordSaved: true } });
     else setError(t.loginErrors[result.error] ?? t.errorText);
   }
 

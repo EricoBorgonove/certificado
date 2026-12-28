@@ -8,6 +8,7 @@ export function createMemoryCertificates() {
   const materials = [];
   const passwordTokens = new Map();
   const studentSessions = new Map();
+  const twoFactors = new Map();
   let nextId = 1;
   const listed = (course) => ({ ...course, end_date: course.days.at(-1)?.date ?? null });
   const copy = (value) => (value ? { ...value } : null);
@@ -261,6 +262,33 @@ export function createMemoryCertificates() {
     },
     async deleteStudentSession(idHash) {
       studentSessions.delete(idHash);
+    },
+    async findTwoFactor(studentId) {
+      return copy(twoFactors.get(studentId));
+    },
+    async useTwoFactorStep(studentId, step) {
+      const factor = twoFactors.get(studentId);
+      if (!factor || factor.last_step >= step) return false;
+      factor.last_step = step;
+      return true;
+    },
+    async replaceRecoveryHashes(studentId, current, next) {
+      const factor = twoFactors.get(studentId);
+      if (factor?.recovery_hashes.join() !== current.join()) return false;
+      factor.recovery_hashes = next;
+      return true;
+    },
+    async savePendingTwoFactor(studentId, secret) {
+      if (!twoFactors.get(studentId)?.enabled_at_ms) twoFactors.set(studentId, { secret, enabled_at_ms: null, last_step: 0, recovery_hashes: [] });
+    },
+    async enableTwoFactor(studentId, { nowMs, step, recoveryHashes }) {
+      const factor = twoFactors.get(studentId);
+      if (!factor || factor.enabled_at_ms) return false;
+      Object.assign(factor, { enabled_at_ms: nowMs, last_step: step, recovery_hashes: recoveryHashes });
+      return true;
+    },
+    async deleteTwoFactor(studentId) {
+      twoFactors.delete(studentId);
     },
     async deleteExpiredStudentAccess() {},
   };

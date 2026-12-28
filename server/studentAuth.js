@@ -151,8 +151,10 @@ export function registerStudentPassword(app, options) {
     // The sign-up may have closed meanwhile.
     const course = courseId ? await findOpenCourse(courseId) : null;
     if (course) await enter(course, studentId);
-    await students.open(reply, studentId);
-    return { ok: true };
+    // The code came by e-mail: it does not stand in for the second step, which the login asks for.
+    const signedIn = !(await repository.findTwoFactor(studentId))?.enabled_at_ms;
+    if (signedIn) await students.open(reply, studentId);
+    return { ok: true, signedIn };
   });
 
   /** First step of an e-mail change: a code to the new address. The old one stays valid until then. */

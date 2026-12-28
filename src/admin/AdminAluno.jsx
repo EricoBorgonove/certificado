@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { Notice, PageTemplate, Panel } from "@borgonove/ui";
+import { Button, Notice, PageTemplate, Panel, Toast } from "@borgonove/ui";
 import ProfileForm from "../ProfileForm";
 import { useTitle } from "../text";
 import { useCertificatesApi } from "./useCertificatesApi";
@@ -16,6 +16,7 @@ export default function AdminAluno() {
   const [invite, setInvite] = useState(true);
   // Null until changed here: saving other data keeps the student's own choice.
   const [news, setNews] = useState(null);
+  const [notice, setNotice] = useState(null);
   const title = isNew ? "Novo aluno" : (student?.name ?? "Aluno");
   useTitle(title);
 
@@ -49,8 +50,15 @@ export default function AdminAluno() {
     return { ok: true };
   }
 
+  async function turnOffTwoFactor() {
+    const result = await api(`alunos/${id}/duas-etapas`, { method: "DELETE" });
+    if (result.ok) setStudent((current) => ({ ...current, two_factor: false }));
+    setNotice(result.ok ? { text: "Duas etapas desativadas. O aluno entra só com a senha." } : { tone: "error", text: result.message });
+  }
+
   return (
     <PageTemplate breadcrumbs={[{ label: "Cursos", to: "/admin" }, { label: "Alunos", to: "/admin/alunos" }, { label: title }]} title={title} description="Só o nome é obrigatório aqui. O aluno completa o que faltar no primeiro acesso.">
+      <Toast notice={notice} onClose={() => setNotice(null)} />
       {error && <Notice tone="error">{error}</Notice>}
       {!isNew && !student && !error && <p role="status">Carregando o cadastro…</p>}
       {(isNew || student) && (
@@ -74,6 +82,12 @@ export default function AdminAluno() {
             submitLabel="Salvar cadastro"
             onSave={save}
           />
+        </Panel>
+      )}
+      {student?.two_factor && (
+        <Panel title="Verificação em duas etapas">
+          <p>Este aluno entra com a senha e um código do celular. Desative só se ele perdeu o celular e os códigos de recuperação, e depois de confirmar que é ele mesmo.</p>
+          <Button variant="secondary" className="w-fit" onClick={turnOffTwoFactor}>Desativar duas etapas</Button>
         </Panel>
       )}
     </PageTemplate>

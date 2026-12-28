@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { Button, Field, PageTemplate, Panel, Toast } from "@borgonove/ui";
+import { Button, Field, Notice, PageTemplate, Panel, Toast } from "@borgonove/ui";
 import { useAdminAuth } from "../admin/useAdminAuth";
 import { studentApi } from "../studentApi";
 import Turnstile from "../Turnstile";
@@ -15,6 +15,8 @@ export default function Entrar() {
   const [login, setLogin] = useState("");
   const [password, setPassword] = useState("");
   const [asking, setAsking] = useState(false);
+  // Code of the two-step verification; null until the server asks for it.
+  const [code, setCode] = useState(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const turnstileRef = useRef(null);
@@ -35,9 +37,12 @@ export default function Entrar() {
   async function enter(event) {
     event.preventDefault();
     setBusy(true);
-    const result = await signIn(login, password, await turnstileRef.current.getToken());
+    const result = await signIn(login, password, await turnstileRef.current.getToken(), code ?? undefined);
     setBusy(false);
-    if (!result.ok) setError(t.loginErrors[result.error] ?? t.errorText);
+    if (result.error === "CODIGO_2FA_NECESSARIO") {
+      setCode("");
+      setError("");
+    } else if (!result.ok) setError(t.loginErrors[result.error] ?? t.errorText);
     else navigate(result.role === "student" ? studentPage : "/admin", { replace: true });
   }
 
@@ -52,6 +57,7 @@ export default function Entrar() {
 
   function show(asksCode) {
     setAsking(asksCode);
+    setCode(null);
     setError("");
   }
 
@@ -59,6 +65,8 @@ export default function Entrar() {
     <PageTemplate eyebrow={t.eyebrow} title={t.studentTitle} description={asking ? t.askDescription : t.loginDescription}>
       <Panel as="form" className="max-w-xl" onSubmit={asking ? askCode : enter} noValidate>
         <Toast notice={error && { tone: "error", text: error }} onClose={() => setError("")} />
+        {location.state?.passwordSaved && !asking && code === null && <Notice>{t.twoStep.passwordSaved}</Notice>}
+        {!asking && code !== null && <Notice>{t.twoStep.loginText}</Notice>}
         <Field
           label={asking ? t.email : t.login}
           value={login}
@@ -77,6 +85,19 @@ export default function Entrar() {
             value={password}
             onChange={(event) => setPassword(event.target.value)}
             autoComplete="current-password"
+          />
+        )}
+        {!asking && code !== null && (
+          <Field
+            label={t.twoStep.code}
+            hint={t.twoStep.loginHint}
+            value={code}
+            onChange={(event) => setCode(event.target.value)}
+            autoComplete="one-time-code"
+            autoCapitalize="characters"
+            spellCheck={false}
+            maxLength={20}
+            autoFocus
           />
         )}
         <Turnstile ref={turnstileRef} />
