@@ -56,15 +56,22 @@ uma sessão em `/admin/acesso`. Sem sessão, qualquer página de `/admin` leva a
 3. **Situação** da matrícula: Pré-matriculado (ainda não pagou), Matriculado, Finalizado ou Cancelado.
 4. **Dias e chamada**: cada curso tem um ou mais dias, com data e horário. A chamada é uma por dia, com os matriculados e
    finalizados, e a frequência sai dela. Um dia com chamada só sai do curso depois que ela é apagada.
-5. **Conteúdo do curso** (`/admin/cursos/1/conteudo`): seções, como "Aula 1", com quantos textos, arquivos (até 25 MB) e links você
+5. **Conteúdo do curso** (`/admin/cursos/1/conteudo`): seções, como "Aula 1", com quantos vídeos, textos, arquivos (até 25 MB) e links você
    quiser. As setas mudam a ordem, **Editar** troca o item de seção, e **Ocultar** guarda uma seção ou um item até ficar pronto.
    O aluno matriculado ou finalizado vê a mesma organização em `/aluno/cursos/1`; o pré-matriculado e o cancelado não veem.
+   - **Vídeos do YouTube** tocam na página do aluno. O vídeo precisa estar Público ou Não listado.
+   - Cada material abre em uma página própria (`/aluno/cursos/1/materiais/2`), com a lista do curso ao lado. PDF e imagem aparecem
+     na página. O aluno marca o que concluiu, e o painel do curso mostra o andamento de cada um.
+   - **Buscar material** vincula itens de outros cursos. O conteúdo é um só: editar muda em todos; ocultar, mover e remover valem só
+     no curso em que você está. Se o curso de origem for excluído, o material continua nos outros.
    - Os textos usam o mesmo editor do blog, só em português, e são salvos como Markdown.
    - Na primeira vez, o texto e os materiais da versão anterior vão para uma seção chamada "Conteúdo".
-6. **Excluir curso**, no fim da página do curso: pede confirmação e apaga o curso com matrículas, chamadas e conteúdo; os
+6. **Clonar curso**, no topo da página do curso: cria outro com os dados, a assinatura, os textos da inscrição e uma cópia de todo o
+   conteúdo, sem alunos. Mudar um não muda o outro, menos nos materiais vinculados. O novo começa com as inscrições fechadas e oculto da página inicial.
+7. **Excluir curso**, no fim da página do curso: pede confirmação e apaga o curso com matrículas, chamadas e conteúdo; os
    alunos continuam no cadastro. Se houver alunos, é preciso digitar o nome do curso. Um curso com certificado emitido, mesmo
    cancelado, não pode ser excluído, porque a página de validação depende dele.
-7. **Certificados**: **Emitir** vale para os finalizados, a partir da data do curso.
+8. **Certificados**: **Emitir** vale para os finalizados, a partir da data do curso.
 
 - **Código**: `IEC-2027-7K4M9Q`. O final é aleatório, para ninguém listar a turma trocando o número.
 - **E-mail**: na lista, escreva `Ana Souza; ana@exemplo.com`. Envie um teste para você e depois
