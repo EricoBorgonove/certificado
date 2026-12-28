@@ -1,5 +1,5 @@
 import { lazy, Suspense } from "react";
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { BrowserRouter, Navigate, Route, Routes, useParams } from "react-router-dom";
 import { CookieBanner, Footer, Navbar, ScrollToTop, UiProvider } from "@borgonove/ui";
 import Acesso from "./admin/Acesso";
 import RequireAdmin from "./admin/RequireAdmin";
@@ -15,7 +15,7 @@ import Seguranca from "./pages/Seguranca";
 import Senha from "./pages/Senha";
 
 // The formatted text brings its own library.
-const CursoTexto = lazy(() => import("./pages/CursoTexto"));
+const CursoMaterial = lazy(() => import("./pages/CursoMaterial"));
 const AdminConteudo = lazy(() => import("./admin/AdminConteudo"));
 const AdminTexto = lazy(() => import("./admin/AdminTexto"));
 const AdminAluno = lazy(() => import("./admin/AdminAluno"));
@@ -25,6 +25,12 @@ const AdminCurso = lazy(() => import("./admin/AdminCurso"));
 
 // Another address for the site, in development.
 const ORIGINS = import.meta.env.VITE_SITE_URL ? { site: import.meta.env.VITE_SITE_URL } : undefined;
+
+/** The texts had an address of their own, which a student may have saved. */
+function OldTextAddress() {
+  const { id, itemId } = useParams();
+  return <Navigate to={`/aluno/cursos/${id}/materiais/${itemId}`} replace />;
+}
 
 // Same shell as the site (src/layout/MainLayout.jsx).
 export default function App() {
@@ -43,7 +49,8 @@ export default function App() {
               <Route path="/aluno" element={<Aluno />} />
               <Route path="/aluno/seguranca" element={<Seguranca />} />
               <Route path="/aluno/cursos/:id" element={<CursoConteudo />} />
-              <Route path="/aluno/cursos/:id/textos/:textId" element={<CursoTexto />} />
+              <Route path="/aluno/cursos/:id/materiais/:itemId" element={<CursoMaterial />} />
+              <Route path="/aluno/cursos/:id/textos/:itemId" element={<OldTextAddress />} />
               <Route path="/entrar" element={<Entrar />} />
               <Route path="/cadastro" element={<Cadastro />} />
               <Route path="/inscricao/:id" element={<Inscricao />} />

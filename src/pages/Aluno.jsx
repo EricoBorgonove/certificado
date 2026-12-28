@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Navigate } from "react-router-dom";
 import { Badge, Button, EmptyState, Notice, PageTemplate, Panel, Toast } from "@borgonove/ui";
+import { ProgressBar } from "../CourseItems";
 import EmailChange from "../EmailChange";
 import { formatHours } from "../../shared/schedule";
 import NewsSetting from "../NewsSetting";
@@ -45,7 +46,12 @@ function CourseCard({ item }) {
   const { t, language } = useText();
   const inClass = item.status === "enrolled" || item.status === "finished";
   const content = item.hasContent
-    ? <Button to={`/aluno/cursos/${item.courseId}`} className="w-fit">{t.openContent}</Button>
+    ? (
+      <>
+        <ProgressBar {...item.progress} />
+        <Button to={`/aluno/cursos/${item.courseId}`} className="w-fit">{t.openContent}</Button>
+      </>
+    )
     : inClass && <p className="ui-muted">{t.noMaterials}</p>;
   if (item.selfPaced) {
     return (
