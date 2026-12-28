@@ -1,18 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Button, Field, Notice, PageTemplate, Panel, Toast } from "@borgonove/ui";
-import { useAdminAuth } from "../admin/useAdminAuth";
-import { studentApi } from "../studentApi";
+import { signIn, studentApi } from "../studentApi";
 import Turnstile from "../Turnstile";
 import { useText, useTitle } from "../text";
 
-/** Login of the students. The admin's still works here until the entrance by the site's panel is confirmed. */
+/** Login of the students. The admin enters by the site's panel. */
 export default function Entrar() {
   const { t } = useText();
-  const { signIn } = useAdminAuth();
   const navigate = useNavigate();
   const location = useLocation();
-  const [login, setLogin] = useState("");
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [asking, setAsking] = useState(false);
   // Code of the two-step verification; null until the server asks for it.
@@ -37,22 +35,22 @@ export default function Entrar() {
   async function enter(event) {
     event.preventDefault();
     setBusy(true);
-    const result = await signIn(login, password, await turnstileRef.current.getToken(), code ?? undefined);
+    const result = await signIn({ email: email.trim(), password, turnstileToken: await turnstileRef.current.getToken(), code: code ?? undefined });
     setBusy(false);
     if (result.error === "CODIGO_2FA_NECESSARIO") {
       setCode("");
       setError("");
     } else if (!result.ok) setError(t.loginErrors[result.error] ?? t.errorText);
-    else navigate(result.role === "student" ? studentPage : "/admin", { replace: true });
+    else navigate(studentPage, { replace: true });
   }
 
   async function askCode(event) {
     event.preventDefault();
     setBusy(true);
-    const result = await studentApi("/senha/pedir", { email: login, turnstileToken: await turnstileRef.current.getToken() });
+    const result = await studentApi("/senha/pedir", { email, turnstileToken: await turnstileRef.current.getToken() });
     setBusy(false);
     setError(result.ok ? "" : (t.loginErrors[result.error] ?? t.errorText));
-    if (result.ok) navigate("/senha", { state: { sentTo: login.trim() } });
+    if (result.ok) navigate("/senha", { state: { sentTo: email.trim() } });
   }
 
   function show(asksCode) {
@@ -68,11 +66,10 @@ export default function Entrar() {
         {location.state?.passwordSaved && !asking && code === null && <Notice>{t.twoStep.passwordSaved}</Notice>}
         {!asking && code !== null && <Notice>{t.twoStep.loginText}</Notice>}
         <Field
-          label={asking ? t.email : t.login}
-          value={login}
-          onChange={(event) => setLogin(event.target.value)}
-          // Not type="email": the admin's user name may not be an e-mail.
-          inputMode="email"
+          label={t.email}
+          type="email"
+          value={email}
+          onChange={(event) => setEmail(event.target.value)}
           autoComplete="username"
           autoCapitalize="none"
           spellCheck={false}

@@ -23,8 +23,8 @@ export function fail(reply, status, error, field) {
 }
 
 /**
- * The login, one for the admin and the students, and the logout and session
- * of the admin. Returns `guard`, which every admin route calls first.
+ * The login of the students, and the entrance, logout and session of the admin,
+ * who comes from the site's panel. Returns `guard`, which every admin route calls first.
  *
  * Changes that alter data must come from this application itself
  * (Origin/Referer) and, once logged in, carry the session's token in
@@ -114,9 +114,9 @@ export async function registerAdminAuth(app, options) {
     if (!originOk(request)) return fail(reply, 403, "ORIGEM_INVALIDA");
 
     const body = request.body && typeof request.body === "object" ? request.body : {};
-    const username = typeof body.username === "string" ? body.username.trim() : "";
+    const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
     const password = typeof body.password === "string" ? body.password : "";
-    if (!username || !password) return fail(reply, 400, "CREDENCIAIS_OBRIGATORIAS");
+    if (!email || !password) return fail(reply, 400, "CREDENCIAIS_OBRIGATORIAS");
 
     const ipKey = request.ip || "unknown";
     if (ipThrottle.isBlocked(ipKey)) return fail(reply, 429, "MUITAS_TENTATIVAS");
@@ -124,12 +124,10 @@ export async function registerAdminAuth(app, options) {
 
     let takeBack = () => {};
     try {
-      const tooLong = username.length > 254 || Buffer.byteLength(password) > 1024;
-      const user = tooLong ? null : await repository.findUserByUsername(username);
-      // Not a user of the admin: the e-mail may be a student's.
-      const student = tooLong || user ? null : await findStudentByEmail(username.toLowerCase());
-      // By account, not by what was typed: the database ignores case and accents in the user name.
-      const userKey = user ? `admin:${user.id}` : student ? `student:${student.id}` : username.toLowerCase();
+      const tooLong = email.length > 254 || Buffer.byteLength(password) > 1024;
+      const student = tooLong ? null : await findStudentByEmail(email);
+      // By account, not by what was typed: the database ignores case and accents in the e-mail.
+      const userKey = student ? `student:${student.id}` : email;
       if (ipThrottle.isBlocked(ipKey) || userThrottle.isBlocked(userKey)) return fail(reply, 429, "MUITAS_TENTATIVAS");
       ipThrottle.fail(ipKey);
       userThrottle.fail(userKey);
@@ -137,17 +135,16 @@ export async function registerAdminAuth(app, options) {
         ipThrottle.undo(ipKey);
         userThrottle.undo(userKey);
       };
-      const passwordHash = Number(user?.is_active) === 1 ? user.password_hash : student?.password_hash;
-      const valid = passwordHash ? await verifyPassword(password, passwordHash) : await burnPasswordCheck(password);
+      const valid = student?.password_hash ? await verifyPassword(password, student.password_hash) : await burnPasswordCheck(password);
 
       if (!valid) {
-        request.log.warn({ account: user ? "admin" : student ? "aluno" : "desconhecida" }, "Login recusado");
+        request.log.warn({ account: student ? "aluno" : "desconhecida" }, "Login recusado");
         await wait(loginFailureDelayMs);
-        // Same answer for unknown user, wrong password and inactive user.
+        // Same answer for unknown e-mail and wrong password.
         return fail(reply, 401, "LOGIN_INVALIDO");
       }
 
-      const secondStep = student ? await checkStudentCode(student.id, body.code) : "ok";
+      const secondStep = await checkStudentCode(student.id, body.code);
       if (secondStep === "invalid") {
         request.log.warn({ account: "aluno" }, "Código de verificação recusado");
         await wait(loginFailureDelayMs);
@@ -156,13 +153,9 @@ export async function registerAdminAuth(app, options) {
       takeBack();
       if (secondStep === "required") return fail(reply, 401, "CODIGO_2FA_NECESSARIO", "code");
       userThrottle.clear(userKey);
-      // Each account has its own cookie: one login does not end the other.
-      if (student) {
-        await students.open(reply, student.id);
-        return reply.send({ ok: true, role: "student" });
-      }
-      request.log.info({ account: "admin" }, "Login no painel");
-      return reply.send({ ...(await openSession(request, reply, Number(user.id))), role: "admin" });
+      // The admin has another cookie: one login does not end the other.
+      await students.open(reply, student.id);
+      return reply.send({ ok: true });
     } catch (error) {
       takeBack();
       logError(request, error, "Falha no login");

@@ -33,7 +33,7 @@ matrícula; quem estava presente ganha a chamada do dia do curso.
 O painel abre pelo do site: em www.borgonove.com/admin, escolha **Certificados** e digite o código do aplicativo
 autenticador. O site cria um bilhete (tabela `admin_tickets`), que vale 60 segundos e uma vez, e esta aplicação o troca por
 uma sessão em `/admin/acesso`. Sem sessão, qualquer página de `/admin` leva ao painel do site. Os alunos entram em `/entrar`
-("Área do aluno" no menu). Por enquanto, o usuário e a senha do admin também entram ali.
+("Área do aluno" no menu), que não aceita o usuário do admin.
 
 1. **Alunos** (`/admin/alunos`). Há três entradas, e em todas o aluno confirma o e-mail com um código e cria a senha:
    - **Você cadastra** todos os dados, em **Novo aluno**.
