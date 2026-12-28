@@ -164,6 +164,7 @@ export default function Aluno() {
       actions={
         <>
           {area.complete && !editing && <Button variant="secondary" onClick={() => { setNotice(null); setEditing(true); }}>{t.myData}</Button>}
+          <Button to="/aluno/seguranca" variant="secondary">{t.twoStep.open}</Button>
           <Button variant="secondary" onClick={signOut}>{t.signOut}</Button>
         </>
       }

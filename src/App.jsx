@@ -11,6 +11,7 @@ import CursoConteudo from "./pages/CursoConteudo";
 import Entrar from "./pages/Entrar";
 import Inscricao from "./pages/Inscricao";
 import Inicio from "./pages/Inicio";
+import Seguranca from "./pages/Seguranca";
 import Senha from "./pages/Senha";
 
 // The formatted text brings its own library.
@@ -40,6 +41,7 @@ export default function App() {
               <Route path="/" element={<Inicio />} />
               <Route path="/c/:code" element={<Certificado />} />
               <Route path="/aluno" element={<Aluno />} />
+              <Route path="/aluno/seguranca" element={<Seguranca />} />
               <Route path="/aluno/cursos/:id" element={<CursoConteudo />} />
               <Route path="/aluno/cursos/:id/textos/:textId" element={<CursoTexto />} />
               <Route path="/entrar" element={<Entrar />} />
