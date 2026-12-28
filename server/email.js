@@ -35,6 +35,12 @@ const ACCESS_TEXTS = {
     intro: "Você pediu para trocar o e-mail do seu cadastro para este. Digite o código abaixo na área do aluno. Até lá, continua valendo o e-mail antigo.",
     button: "Abrir a área do aluno",
   },
+  // The admin sent it, from the student's record.
+  reset: {
+    subject: "Cadastre uma nova senha na Borgonove Tech",
+    intro: "Enviamos este e-mail para você cadastrar uma nova senha da área do aluno. Use o código abaixo. Até lá, a senha atual continua valendo.",
+    button: "Cadastrar nova senha",
+  },
   password: {
     subject: "Código para criar a sua senha",
     intro: "Use o código abaixo para criar ou trocar a sua senha da área do aluno.",
