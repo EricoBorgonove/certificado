@@ -3,9 +3,10 @@ import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { Badge, Button, Dialog, EmptyState, Notice, PageTemplate, Panel, Toast } from "@borgonove/ui";
 import { formatSize, useTitle } from "../text";
 import { FileDialog, LinkDialog, SectionDialog } from "./ContentDialogs";
+import { isVideo, kindOf } from "./kindOf";
+import LibraryDialog from "./LibraryDialog";
 import { useCertificatesApi } from "./useCertificatesApi";
 
-const kindOf = (item) => (item.is_text ? "Texto" : item.url ? "Link" : "Arquivo");
 const LINK_BUTTON = "py-2 underline disabled:no-underline disabled:opacity-40";
 
 /** Up and down, for a section or an item. */
@@ -27,6 +28,7 @@ function Item({ item, first, last, busy, textUrl, run, onEdit, onRemove }) {
         <p className="flex flex-wrap items-center gap-2 break-words font-semibold">
           {item.title}
           {Boolean(item.hidden) && <Badge>Oculto</Badge>}
+          {item.uses > 1 && <Badge>Em {item.uses} cursos</Badge>}
         </p>
         <p className="ui-muted break-all">
           {kindOf(item)}
@@ -56,11 +58,14 @@ function Item({ item, first, last, busy, textUrl, run, onEdit, onRemove }) {
 function RemoveDialog({ target, busy, onConfirm, onClose }) {
   const { section, item } = target;
   const total = section?.items.length ?? 0;
+  const shared = section?.items.some((entry) => entry.uses > 1) ? " O que está em outros cursos continua neles." : "";
   const explanation = item
-    ? `${kindOf(item)} removido sai da área do aluno. Não dá para desfazer.`
+    ? item.uses > 1
+      ? "Sai só deste curso e continua nos outros em que está."
+      : `${kindOf(item)} removido sai da área do aluno. Não dá para desfazer.`
     : total === 0
       ? "A seção está vazia."
-      : `${total === 1 ? "O item que está nela também é apagado" : `Os ${total} itens que estão nela também são apagados`}. Não dá para desfazer.`;
+      : `${total === 1 ? "O item que está nela também é apagado" : `Os ${total} itens que estão nela também são apagados`}. Não dá para desfazer.${shared}`;
   return (
     <Dialog open title={`Remover "${(section ?? item).title}"?`} onClose={onClose}>
       <p className="ui-muted mb-4">{explanation}</p>
@@ -69,7 +74,7 @@ function RemoveDialog({ target, busy, onConfirm, onClose }) {
   );
 }
 
-/** The content of a course: sections with texts, files and links, in the order the students see. */
+/** The content of a course: sections with videos, texts, files and links, in the order the students see. */
 export default function AdminConteudo() {
   const { id } = useParams();
   const api = useCertificatesApi();
@@ -79,7 +84,7 @@ export default function AdminConteudo() {
   // The text page comes back with its message.
   const [notice, setNotice] = useState(state?.notice ? { text: state.notice } : null);
   const [busy, setBusy] = useState(false);
-  // { type: "section" | "link" | "file" | "remove", section?, item? }
+  // { type: "section" | "video" | "link" | "file" | "library" | "remove", section?, item? }
   const [dialog, setDialog] = useState(null);
   useTitle(content ? `Conteúdo: ${content.course.name}` : "Conteúdo do curso");
 
@@ -145,7 +150,7 @@ export default function AdminConteudo() {
     >
       <Toast notice={notice} onClose={() => setNotice(null)} />
 
-      {sections.length === 0 && <EmptyState title="Comece pela primeira seção" description="Uma seção reúne textos, arquivos e links, como Aula 1 ou Materiais de apoio." action={newSection} />}
+      {sections.length === 0 && <EmptyState title="Comece pela primeira seção" description="Uma seção reúne vídeos, textos, arquivos e links, como Aula 1 ou Materiais de apoio." action={newSection} />}
 
       {sections.map((section, index) => (
         <Panel key={section.id} aria-labelledby={`section-${section.id}`}>
@@ -183,7 +188,7 @@ export default function AdminConteudo() {
                     busy={busy}
                     textUrl={textUrl(item.id)}
                     run={run}
-                    onEdit={() => setDialog({ type: item.url ? "link" : "file", section, item })}
+                    onEdit={() => setDialog({ type: isVideo(item) ? "video" : item.url ? "link" : "file", section, item })}
                     onRemove={() => setDialog({ type: "remove", item })}
                   />
                 ))}
@@ -191,16 +196,19 @@ export default function AdminConteudo() {
             )}
 
           <div className="ui-actions">
+            <Button variant="secondary" aria-label={`Adicionar vídeo em ${section.title}`} onClick={() => setDialog({ type: "video", section })}>+ Vídeo</Button>
             <Button variant="secondary" aria-label={`Adicionar texto em ${section.title}`} onClick={() => navigate(`${textUrl("novo")}?secao=${section.id}`)}>+ Texto</Button>
             <Button variant="secondary" aria-label={`Adicionar arquivo em ${section.title}`} onClick={() => setDialog({ type: "file", section })}>+ Arquivo</Button>
             <Button variant="secondary" aria-label={`Adicionar link em ${section.title}`} onClick={() => setDialog({ type: "link", section })}>+ Link</Button>
+            <Button variant="secondary" aria-label={`Buscar material de outro curso para ${section.title}`} onClick={() => setDialog({ type: "library", section })}>Buscar material</Button>
           </div>
         </Panel>
       ))}
 
       {dialog?.type === "section" && <SectionDialog courseId={course.id} section={dialog.section} busy={busy} run={runInDialog} onClose={close} />}
-      {dialog?.type === "link" && <LinkDialog sections={sections} section={dialog.section} item={dialog.item} busy={busy} run={runInDialog} onClose={close} />}
+      {(dialog?.type === "link" || dialog?.type === "video") && <LinkDialog video={dialog.type === "video"} sections={sections} section={dialog.section} item={dialog.item} busy={busy} run={runInDialog} onClose={close} />}
       {dialog?.type === "file" && <FileDialog sections={sections} section={dialog.section} item={dialog.item} busy={busy} run={runInDialog} onClose={close} />}
+      {dialog?.type === "library" && <LibraryDialog courseId={course.id} sections={sections} section={dialog.section} busy={busy} run={runInDialog} onClose={close} />}
       {dialog?.type === "remove" && <RemoveDialog target={dialog} busy={busy} onConfirm={remove} onClose={close} />}
     </PageTemplate>
   );

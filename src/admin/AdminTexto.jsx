@@ -3,7 +3,7 @@ import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Button, Dialog, Field, Notice, PageTemplate, Panel, Toast } from "@borgonove/ui";
 import { COURSE_TEXT_MAX } from "../../shared/materials";
 import { useTitle } from "../text";
-import { SectionSelect } from "./ContentDialogs";
+import { SectionSelect, SharedNotice } from "./ContentDialogs";
 import { useCertificatesApi } from "./useCertificatesApi";
 
 const RichTextEditor = lazy(() => import("@borgonove/ui/RichTextEditor"));
@@ -44,6 +44,7 @@ function TextForm({ course, sections, item, saved, onLeave, api }) {
     >
       <Toast notice={error && { tone: "error", text: error }} onClose={() => setError("")} />
       <Panel as="form" onSubmit={save}>
+        <SharedNotice item={item} />
         <Field label="Título do texto" value={form.title} maxLength={160} required onChange={(event) => setForm({ ...form, title: event.target.value })} />
         <SectionSelect sections={sections} value={form.sectionId} onChange={(sectionId) => setForm({ ...form, sectionId })} />
         <div className="ui-field">
