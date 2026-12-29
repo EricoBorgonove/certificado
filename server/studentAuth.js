@@ -139,9 +139,11 @@ export function registerStudentPassword(app, options) {
 
   app.post(`${STUDENT_PATH}/senha`, { preHandler: originGuard }, async (request, reply) => {
     if (!resetsByIp.hit(request.ip)) throw new CertificateError("MUITAS_TENTATIVAS", 429);
-    // Checked first: a password that is too short must not use up the code.
-    const password = normalizePassword(request.body?.password);
-    const token = await repository.takePasswordToken(hashToken(normalizeAccessCode(request.body?.code)), now());
+    const tokenHash = hashToken(normalizeAccessCode(request.body?.code));
+    // Checked first: a password that is refused must not use up the code.
+    const ownerId = await repository.findPasswordTokenOwner(tokenHash, now());
+    const password = normalizePassword(request.body?.password, ownerId ? await repository.findStudent(ownerId) : null);
+    const token = await repository.takePasswordToken(tokenHash, now());
     if (!token) throw new CertificateError("CODIGO_INVALIDO", 410, "code");
     const { studentId, courseId, news } = token;
     await repository.setStudentPassword(studentId, await hashPassword(password));

@@ -8,6 +8,7 @@ import { CODE_PATTERN, createCode, longDate, longPeriod, normalizeCode, normaliz
 import { createTurnstileVerifier } from "../server/turnstile.js";
 import { schemaStatements } from "../server/repository.js";
 import { stepAt, toBase32, totpAt } from "../server/twoFactor.js";
+import { passwordError } from "../shared/password.js";
 import { youtubeEmbedUrl } from "../shared/video.js";
 import { createMemoryAuth, createMemoryCertificates } from "./memoryRepository.mjs";
 
@@ -77,6 +78,16 @@ describe("regras", () => {
       assert.throws(() => normalizeProfile({ [field]: value }, options), (error) => error.field === field);
     }
     assert.throws(() => normalizeProfile({}, { ...options, complete: true }), (error) => error.code === "CAMPO_OBRIGATORIO");
+  });
+
+  test("a senha não pode ser só dados do aluno, datas, sequências e palavras comuns", () => {
+    const student = { name: "José Araújo", email: "ze.araujo@exemplo.com", cpf: "12345678909", phone: "92987614325" };
+    for (const password of ["josearaujo1", "JOSÉ-Araújo-2027", "cpf12345678909", "a92987614325", "jose987614325", "Manaus@2026", "abcdef123456", "987654321abc", "15/03/1998 ze"]) {
+      assert.equal(passwordError(password, student), "SENHA_FRACA", password);
+    }
+    for (const password of ["tapioca-lua-42", "Rio negro 7 barcos", "x9KqT2mVw4", "José gosta de 3 cafés"]) assert.equal(passwordError(password, student), null, password);
+    assert.equal(passwordError("josearaujo1", null), null);
+    assert.equal(passwordError("a1".repeat(40)), "SENHA_LONGA");
   });
 
   test("o esquema cria só as tabelas dos certificados", () => {
@@ -258,8 +269,8 @@ describe("API", () => {
 
   test("entrar como aluno não derruba o login do admin", async () => {
     const access = await courseWith(["Ana Souza; ana@exemplo.com"]).then(() => askCode("ana@exemplo.com"));
-    await student("POST", "/senha", { code: access.code, password: "senha-da-ana-1" });
-    const response = await app.inject({ method: "POST", url: "/api/entrar", headers: { host: HOST, origin: `https://${HOST}`, cookie: session.cookie }, payload: { username: "ana@exemplo.com", password: "senha-da-ana-1" } });
+    await student("POST", "/senha", { code: access.code, password: "tapioca-da-ana-7" });
+    const response = await app.inject({ method: "POST", url: "/api/entrar", headers: { host: HOST, origin: `https://${HOST}`, cookie: session.cookie }, payload: { username: "ana@exemplo.com", password: "tapioca-da-ana-7" } });
     assert.equal(response.json().role, "student");
     assert.deepEqual([response.headers["set-cookie"]].flat().map((value) => value.split("=")[0]), ["borgonove_aluno"]);
   });
@@ -389,8 +400,11 @@ describe("API", () => {
   test("senhas fáceis são recusadas sem gastar o código", async () => {
     await courseWith(["Ana Souza; ana@exemplo.com"]);
     const { code } = await askCode("ana@exemplo.com");
-    for (const password of ["12345678909", "aaaaaaaa", "Senha123"]) assert.equal((await student("POST", "/senha", { code, password })).json().error, "SENHA_FRACA");
-    assert.equal((await student("POST", "/senha", { code, password: "senha-da-ana" })).json().ok, true);
+    const refused = async (password) => (await student("POST", "/senha", { code, password })).json().error;
+    assert.equal(await refused("tapioca-7"), "SENHA_CURTA");
+    for (const password of ["12345678909", "tapioca-com-queijo"]) assert.equal(await refused(password), "SENHA_SEM_MISTURA");
+    for (const password of ["Senha12345", "aaaaaaaaa1", "Borgonove@2027", "qwerty123456", "Ana.Souza.99", "ana15031998"]) assert.equal(await refused(password), "SENHA_FRACA", password);
+    assert.equal((await student("POST", "/senha", { code, password: "tapioca-da-ana-7" })).json().ok, true);
   });
 
   test("enquanto o e-mail não é confirmado, a mensagem não repete o nome digitado", async () => {
@@ -407,17 +421,17 @@ describe("API", () => {
     await new Promise((resolve) => setImmediate(resolve));
     return { response, code: mailer.sent.length > before ? mailer.sent.at(-1).text.match(/Código: (\S+)/)[1] : null };
   }
-  async function createPassword(email, password = "senha-da-ana") {
+  async function createPassword(email, password = "tapioca-da-ana-7") {
     const { code } = await askCode(email);
     return cookieOf(await student("POST", "/senha", { code, password }));
   }
 
   test("o aluno cria a senha pelo código, entra no mesmo login e vê só os próprios cursos", async () => {
     const { course, participants } = await courseWith(["Ana Souza; ana@exemplo.com", "Bruno Lima; bruno@exemplo.com"]);
-    assert.equal((await signIn("ana@exemplo.com", "senha-da-ana")).statusCode, 401);
+    assert.equal((await signIn("ana@exemplo.com", "tapioca-da-ana-7")).statusCode, 401);
     await createPassword("Ana@Exemplo.com ");
 
-    const login = await signIn("Ana@exemplo.com", "senha-da-ana");
+    const login = await signIn("Ana@exemplo.com", "tapioca-da-ana-7");
     assert.deepEqual(login.json(), { ok: true, role: "student" });
     const ana = { cookie: cookieOf(login) };
     const area = (await student("GET", "", undefined, ana)).json();
@@ -436,7 +450,7 @@ describe("API", () => {
 
   describe("duas etapas do aluno", () => {
     const EMAIL = "ana@exemplo.com";
-    const SENHA = "senha-da-ana";
+    const SENHA = "tapioca-da-ana-7";
     const twoSteps = (cookie, body) => student(body ? "POST" : "GET", "/duas-etapas", body, { cookie });
     const enter = (code, password = SENHA) =>
       app.inject({ method: "POST", url: "/api/entrar", headers: { host: HOST, origin: `https://${HOST}` }, payload: { username: EMAIL, password, code } });
@@ -496,10 +510,10 @@ describe("API", () => {
     test("trocar a senha pelo e-mail não pula a segunda etapa", async () => {
       const { codeNow } = await turnOn();
       const { code } = await askCode(EMAIL);
-      const changed = await student("POST", "/senha", { code, password: "outra-senha-1" });
+      const changed = await student("POST", "/senha", { code, password: "outro-tucuma-1" });
       assert.deepEqual([changed.json(), changed.headers["set-cookie"]], [{ ok: true, signedIn: false }, undefined]);
-      assert.equal((await enter(undefined, "outra-senha-1")).json().error, "CODIGO_2FA_NECESSARIO");
-      assert.equal((await enter(codeNow(), "outra-senha-1")).statusCode, 200);
+      assert.equal((await enter(undefined, "outro-tucuma-1")).json().error, "CODIGO_2FA_NECESSARIO");
+      assert.equal((await enter(codeNow(), "outro-tucuma-1")).statusCode, 200);
     });
 
     test("desativar exige senha e código; o painel desativa para quem perdeu o celular", async () => {
@@ -552,13 +566,13 @@ describe("API", () => {
     const { code } = await askCode("ana@exemplo.com");
     assert.equal((await save(code, "curta")).error, "SENHA_CURTA");
     assert.equal((await save(code, "é".repeat(37))).error, "SENHA_LONGA");
-    assert.equal((await save(code, "senha-nova-1")).ok, true);
-    assert.equal((await save(code, "senha-nova-2")).error, "CODIGO_INVALIDO");
+    assert.equal((await save(code, "tucuma-novo-1")).ok, true);
+    assert.equal((await save(code, "tucuma-novo-2")).error, "CODIGO_INVALIDO");
     assert.equal((await student("GET", "", undefined, old)).json().authenticated, false);
 
     const late = await askCode("ana@exemplo.com");
     clock += 60 * 60 * 1000;
-    assert.equal((await save(late.code, "senha-nova-3")).error, "CODIGO_INVALIDO");
+    assert.equal((await save(late.code, "tucuma-novo-3")).error, "CODIGO_INVALIDO");
   });
 
   test("o painel manda o código para o aluno cadastrar uma nova senha", async () => {
@@ -579,14 +593,14 @@ describe("API", () => {
     mailer.failure = new Error("recusado");
     assert.equal((await reset()).json().error, "ERRO_ENVIO");
     // The current password works until the student changes it.
-    assert.equal((await signIn("ana@exemplo.com", "senha-da-ana")).statusCode, 200);
+    assert.equal((await signIn("ana@exemplo.com", "tapioca-da-ana-7")).statusCode, 200);
 
     clock += 23 * 60 * 60 * 1000;
     const code = text.match(/Código: (\S+)/)[1];
-    assert.equal((await student("POST", "/senha", { code, password: "senha-nova-1" })).json().ok, true);
+    assert.equal((await student("POST", "/senha", { code, password: "tucuma-novo-1" })).json().ok, true);
     assert.equal((await student("GET", "", undefined, old)).json().authenticated, false);
-    assert.equal((await signIn("ana@exemplo.com", "senha-da-ana")).statusCode, 401);
-    assert.equal((await signIn("ana@exemplo.com", "senha-nova-1")).statusCode, 200);
+    assert.equal((await signIn("ana@exemplo.com", "tapioca-da-ana-7")).statusCode, 401);
+    assert.equal((await signIn("ana@exemplo.com", "tucuma-novo-1")).statusCode, 200);
   });
 
   test("cadastro: e-mail único, convite, e trocar o e-mail derruba o acesso antigo", async () => {
@@ -603,7 +617,7 @@ describe("API", () => {
     assert.deepEqual(renamed.json(), { ok: true, emailChanged: true, codeSent: true });
     assert.deepEqual([mailer.sent.at(-1).to, mailer.sent.at(-1).subject], ["ana.souza@exemplo.com", "Confirme seu novo e-mail na Borgonove Tech"]);
     assert.equal((await student("GET", "", undefined, { cookie })).json().authenticated, false);
-    assert.equal((await signIn("ana.souza@exemplo.com", "senha-da-ana")).statusCode, 401);
+    assert.equal((await signIn("ana.souza@exemplo.com", "tapioca-da-ana-7")).statusCode, 401);
 
     // The same person in two courses is one student.
     const { course, participants } = await courseWith(["Ana S.; ana.souza@exemplo.com"]);
@@ -623,7 +637,7 @@ describe("API", () => {
     await new Promise((resolve) => setImmediate(resolve));
     const code = mailer.sent.at(-1).text.match(/Código: (\S+)/)[1];
     assert.ok(!mailer.sent.at(-1).text.includes("Ana"));
-    const ana = { cookie: cookieOf(await student("POST", "/senha", { code: code.toLowerCase().replace("-", " "), password: "senha-da-ana" })) };
+    const ana = { cookie: cookieOf(await student("POST", "/senha", { code: code.toLowerCase().replace("-", " "), password: "tapioca-da-ana-7" })) };
     let area = (await student("GET", "", undefined, ana)).json();
     assert.deepEqual([area.approved, area.complete], [false, false]);
 
@@ -664,8 +678,8 @@ describe("API", () => {
   test("o aluno troca o e-mail só depois de confirmar o código no endereço novo", async () => {
     await courseWith(["Ana Souza; ana@exemplo.com", "Bruno Lima; bruno@exemplo.com"]);
     const cookie = await createPassword("ana@exemplo.com");
-    const bruno = await createPassword("bruno@exemplo.com", "senha-do-bruno");
-    const ask = async (email, password = "senha-da-ana", headers = { cookie }) => {
+    const bruno = await createPassword("bruno@exemplo.com", "tapioca-do-bruno-7");
+    const ask = async (email, password = "tapioca-da-ana-7", headers = { cookie }) => {
       const before = mailer.sent.length;
       const { error } = (await student("POST", "/email", { email, password }, headers)).json();
       await new Promise((resolve) => setImmediate(resolve));
@@ -673,7 +687,7 @@ describe("API", () => {
     };
     const confirm = (code, headers = { cookie }) => student("POST", "/email/confirmar", { code }, headers);
 
-    assert.equal((await ask("nova@exemplo.com", "senha-da-ana", {})).error, "NAO_AUTENTICADO");
+    assert.equal((await ask("nova@exemplo.com", "tapioca-da-ana-7", {})).error, "NAO_AUTENTICADO");
     assert.equal((await ask("ana@exemplo.com")).error, "EMAIL_IGUAL");
     assert.equal((await ask("nova@exemplo.com", "errada")).error, "SENHA_INCORRETA");
     // An address of another student: same answer, no message.
@@ -682,19 +696,19 @@ describe("API", () => {
     const { message } = await ask("Nova@Exemplo.com");
     assert.equal(message.to, "nova@exemplo.com");
     const code = message.text.match(/Código: (\S+)/)[1];
-    assert.equal((await signIn("ana@exemplo.com", "senha-da-ana")).statusCode, 200);
+    assert.equal((await signIn("ana@exemplo.com", "tapioca-da-ana-7")).statusCode, 200);
     // The code works only for whoever asked, and never as a password code.
     assert.equal((await confirm(code, { cookie: bruno })).json().error, "CODIGO_INVALIDO");
-    assert.equal((await student("POST", "/senha", { code, password: "outra-senha" })).json().error, "CODIGO_INVALIDO");
+    assert.equal((await student("POST", "/senha", { code, password: "outro-tucuma-2" })).json().error, "CODIGO_INVALIDO");
 
     const confirmed = await confirm(code);
     assert.equal(confirmed.json().ok, true);
     assert.equal((await student("GET", "", undefined, { cookie })).json().authenticated, false);
     assert.equal((await student("GET", "", undefined, { cookie: cookieOf(confirmed) })).json().student.email, "nova@exemplo.com");
-    assert.equal((await signIn("nova@exemplo.com", "senha-da-ana")).statusCode, 200);
-    assert.equal((await signIn("ana@exemplo.com", "senha-da-ana")).statusCode, 401);
+    assert.equal((await signIn("nova@exemplo.com", "tapioca-da-ana-7")).statusCode, 200);
+    assert.equal((await signIn("ana@exemplo.com", "tapioca-da-ana-7")).statusCode, 401);
     clock += 60 * 60 * 1000;
-    const late = (await ask("outra@exemplo.com", "senha-da-ana", { cookie: cookieOf(confirmed) })).message.text.match(/Código: (\S+)/)[1];
+    const late = (await ask("outra@exemplo.com", "tapioca-da-ana-7", { cookie: cookieOf(confirmed) })).message.text.match(/Código: (\S+)/)[1];
     clock += 60 * 60 * 1000;
     assert.equal((await confirm(late, { cookie: cookieOf(confirmed) })).json().error, "CODIGO_INVALIDO");
   });
@@ -758,7 +772,7 @@ describe("API", () => {
     };
     const code = await signup("Bia Reis", "bia@exemplo.com");
     assert.equal((await people()).length, 1);
-    const bia = { cookie: cookieOf(await student("POST", "/senha", { code, password: "senha-da-bia" })) };
+    const bia = { cookie: cookieOf(await student("POST", "/senha", { code, password: "tapioca-da-bia-7" })) };
     let area = (await student("GET", "", undefined, bia)).json();
     assert.deepEqual([area.approved, area.courses.map((item) => [item.courseId, item.status])], [false, [[course.id, "pending"]]]);
 
@@ -766,7 +780,7 @@ describe("API", () => {
     assert.equal((await student("POST", "/inscricao", { courseId: course.id }, bia)).json().ok, true);
     const enrollment = (await people()).find((person) => person.email === "bia@exemplo.com");
     await call("PATCH", `matriculas/${enrollment.id}`, { status: "enrolled" });
-    const again = { cookie: cookieOf(await student("POST", "/senha", { code: await signup("Outro Nome", "bia@exemplo.com"), password: "senha-nova-1" })) };
+    const again = { cookie: cookieOf(await student("POST", "/senha", { code: await signup("Outro Nome", "bia@exemplo.com"), password: "tucuma-novo-1" })) };
     area = (await student("GET", "", undefined, again)).json();
     assert.deepEqual([area.approved, area.student.name, area.courses.map((item) => item.status)], [true, "Bia Reis", ["enrolled"]]);
     assert.equal((await people()).length, 2);
@@ -776,7 +790,7 @@ describe("API", () => {
     // Closed after the code was sent: the account is created, without the enrollment.
     const late = await signup("Caio Dias", "caio@exemplo.com");
     await call("PUT", `cursos/${course.id}/inscricao`, { ...SIGNUP, signup_open: false });
-    const caio = { cookie: cookieOf(await student("POST", "/senha", { code: late, password: "senha-do-caio" })) };
+    const caio = { cookie: cookieOf(await student("POST", "/senha", { code: late, password: "tapioca-do-caio-7" })) };
     assert.deepEqual((await student("GET", "", undefined, caio)).json().courses, []);
     assert.equal((await student("POST", "/inscricao", { courseId: course.id }, caio)).json().error, "INSCRICAO_FECHADA");
   });
@@ -785,7 +799,7 @@ describe("API", () => {
     assert.equal((await student("POST", "/cadastro/novo", { name, email, courseId, ...answers })).statusCode, 200);
     await new Promise((resolve) => setImmediate(resolve));
     const code = mailer.sent.at(-1).text.match(/Código: (\S+)/)[1];
-    return { cookie: cookieOf(await student("POST", "/senha", { code, password: "senha-do-aluno" })) };
+    return { cookie: cookieOf(await student("POST", "/senha", { code, password: "tapioca-do-rio-7" })) };
   }
 
   test("nova inscrição: avisa por e-mail uma vez, e a falha do aviso não atrapalha o aluno", async () => {
