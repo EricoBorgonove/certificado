@@ -1,4 +1,5 @@
 import { randomInt } from "node:crypto";
+import { passwordError } from "../shared/password.js";
 
 export class CertificateError extends Error {
   constructor(code, status = 400, field) {
@@ -181,15 +182,11 @@ export function normalizeStatus(value) {
   return value;
 }
 
-// The first ones that are tried against any account.
-const COMMON_PASSWORDS = new Set(["password", "password1", "senha123", "senha1234", "senha12345", "minhasenha", "mudar123", "qwertyui", "qwerty123", "qwertyuiop", "abcd1234", "abc12345", "a1b2c3d4", "1q2w3e4r", "1q2w3e4r5t", "iloveyou", "admin123", "brasil123", "manaus123", "flamengo", "borgonove", "borgonove123"]);
-
-/** At least 8 characters, not only numbers (CPF, phone, dates) nor a well-known password; bcrypt ignores what comes after 72 bytes. */
-export function normalizePassword(value) {
+/** The new password as typed; the rules are in shared/password.js. `student` also refuses the personal data. */
+export function normalizePassword(value, student) {
   const password = typeof value === "string" ? value : "";
-  if (password.length < 8) throw new CertificateError("SENHA_CURTA", 400, "password");
-  if (Buffer.byteLength(password) > 72) throw new CertificateError("SENHA_LONGA", 400, "password");
-  if (/^\d+$/.test(password) || /^(.)\1+$/.test(password) || COMMON_PASSWORDS.has(password.toLowerCase())) throw new CertificateError("SENHA_FRACA", 400, "password");
+  const error = passwordError(password, student);
+  if (error) throw new CertificateError(error, 400, "password");
   return password;
 }
 
