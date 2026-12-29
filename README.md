@@ -78,6 +78,8 @@ uma sessão em `/admin/acesso`. Sem sessão, qualquer página de `/admin` leva a
   para a turma. Cada aluno recebe o link e o PDF; quem já recebeu não entra no próximo envio.
 - **CPF e e-mail**: depois de salvo, o CPF só muda pelo painel. O e-mail novo vale só depois do código enviado a ele. Se o aluno
   troca, entra com a mesma senha; se você troca, ele cria a senha de novo.
+- **Resetar senha**: no cadastro do aluno, em **Senha de acesso**, manda um e-mail com um código, que vale por 24 horas, para ele cadastrar uma
+  nova senha. A atual vale até a troca. O aluno também pede sozinho, em `/entrar`, **Primeiro acesso ou esqueci a senha**.
 - **Duas etapas do aluno**: opcional, em **Segurança**, na área do aluno. Com ela, o login pede o código do aplicativo autenticador ou um dos
   8 códigos de recuperação, também depois de trocar a senha por e-mail. Se o aluno perder o celular e os códigos, desative no cadastro
   dele, em **Alunos**. Trocar o e-mail do aluno pelo painel também desativa.

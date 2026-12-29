@@ -86,6 +86,7 @@ export function registerStudentPassword(app, options) {
   /** Until the e-mail is confirmed, the name was typed by anyone: the message must not repeat it. */
   const codeKind = (student) => (student.approval === "waiting" && !student.password_hash ? "signup" : "password");
   const ONE_HOUR = { validity: "1 hora", validityMs: HOUR_MS };
+  const ONE_DAY = { validity: "24 horas", validityMs: 24 * HOUR_MS };
   const ONE_WEEK = { validity: "7 dias", validityMs: 7 * 24 * HOUR_MS };
 
   const originGuard = async (request, reply) => {
@@ -201,9 +202,9 @@ export function registerStudentPassword(app, options) {
       if (!mailer) throw new CertificateError("EMAIL_DESLIGADO", 503);
       if (!student.email) throw new CertificateError("SEM_EMAIL", 409);
       try {
-        await sendCode(student, kind, ONE_WEEK);
+        await sendCode(student, kind, kind === "reset" ? ONE_DAY : ONE_WEEK);
       } catch (error) {
-        logError(request, error, "Falha ao enviar o convite do aluno");
+        logError(request, error, "Falha ao enviar o código ao aluno pelo painel");
         throw new CertificateError("ERRO_ENVIO", 502);
       }
     },
