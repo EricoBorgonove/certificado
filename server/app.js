@@ -876,6 +876,14 @@ export async function buildCertificatesApp({
         return studentList();
       });
 
+      /** New password: the student creates it with the code; the current one works until then. */
+      routes.post("/alunos/:id/senha", async (request) => {
+        const student = await studentOf(request.params.id);
+        // Without a password yet, what is missing is the first access.
+        await invite(request, student, student.has_password ? "reset" : "invitation");
+        return { ok: true };
+      });
+
       // Enrollments
       routes.patch("/matriculas/:id", async (request) => {
         const participant = await participantOf(request);

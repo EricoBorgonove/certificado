@@ -560,6 +560,34 @@ describe("API", () => {
     assert.equal((await save(late.code, "senha-nova-3")).error, "CODIGO_INVALIDO");
   });
 
+  test("o painel manda o código para o aluno cadastrar uma nova senha", async () => {
+    const { id } = (await call("POST", "alunos", { name: "Ana Souza", email: "ana@exemplo.com" })).json();
+    const reset = (headers) => call("POST", `alunos/${id}/senha`, undefined, headers);
+    // Without a password yet, it is the invitation.
+    assert.equal((await reset()).statusCode, 200);
+    assert.equal(mailer.sent.at(-1).subject, "Complete seu cadastro na Borgonove Tech");
+
+    const old = { cookie: await createPassword("ana@exemplo.com") };
+    const before = mailer.sent.length;
+    assert.equal((await reset({ "x-csrf-token": "x" })).statusCode, 403);
+    assert.equal(mailer.sent.length, before);
+    assert.deepEqual((await reset()).json(), { ok: true });
+    const { to, subject, text } = mailer.sent.at(-1);
+    assert.deepEqual([to, subject], ["ana@exemplo.com", "Cadastre uma nova senha na Borgonove Tech"]);
+    assert.match(text, /24 horas/);
+    mailer.failure = new Error("recusado");
+    assert.equal((await reset()).json().error, "ERRO_ENVIO");
+    // The current password works until the student changes it.
+    assert.equal((await signIn("ana@exemplo.com", "senha-da-ana")).statusCode, 200);
+
+    clock += 23 * 60 * 60 * 1000;
+    const code = text.match(/Código: (\S+)/)[1];
+    assert.equal((await student("POST", "/senha", { code, password: "senha-nova-1" })).json().ok, true);
+    assert.equal((await student("GET", "", undefined, old)).json().authenticated, false);
+    assert.equal((await signIn("ana@exemplo.com", "senha-da-ana")).statusCode, 401);
+    assert.equal((await signIn("ana@exemplo.com", "senha-nova-1")).statusCode, 200);
+  });
+
   test("cadastro: e-mail único, convite, e trocar o e-mail derruba o acesso antigo", async () => {
     const add = (name, email) => call("POST", "alunos", { name, email });
     const ana = (await add("Ana Souza", "ana@exemplo.com")).json();
