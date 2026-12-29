@@ -128,6 +128,16 @@ CREATE TABLE IF NOT EXISTS cert_materials (
   CONSTRAINT fk_cert_materials_course FOREIGN KEY (course_id) REFERENCES cert_courses (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- What each student has marked as done.
+CREATE TABLE IF NOT EXISTS cert_progress (
+  student_id INT UNSIGNED NOT NULL,
+  material_id INT UNSIGNED NOT NULL,
+  done_at DATETIME NOT NULL,
+  PRIMARY KEY (student_id, material_id),
+  CONSTRAINT fk_cert_progress_student FOREIGN KEY (student_id) REFERENCES cert_students (id) ON DELETE CASCADE,
+  CONSTRAINT fk_cert_progress_material FOREIGN KEY (material_id) REFERENCES cert_materials (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- The content of a file, in parts smaller than the database's packet limit.
 -- In the database it survives a new deploy and is part of its backup.
 CREATE TABLE IF NOT EXISTS cert_material_chunks (

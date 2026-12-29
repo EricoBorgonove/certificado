@@ -90,6 +90,13 @@ function normalizeDays(input) {
   return days.sort((a, b) => a.date.localeCompare(b.date));
 }
 
+/** The class days of a cloned course: the same times and intervals, from another first date. */
+export function shiftDays(days, firstDate) {
+  if (!isValidDate(String(firstDate ?? ""))) throw new CertificateError("DATA_INVALIDA", 400, "date");
+  const offset = Date.parse(firstDate) - Date.parse(days[0].date);
+  return days.map((day) => ({ ...day, date: new Date(Date.parse(day.date) + offset).toISOString().slice(0, 10) }));
+}
+
 /** A self-paced course has only the name and what it is about; the rest is printed on certificates. */
 function normalizeSelfPaced(input) {
   const course = { completion_text: "", place: "", hours: 0, instructor_name: "", instructor_role: "", code_prefix: "", event_date: null, days: [], self_paced: 1 };

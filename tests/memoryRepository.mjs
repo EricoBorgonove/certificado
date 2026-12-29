@@ -6,6 +6,7 @@ export function createMemoryCertificates() {
   const attendance = [];
   const sections = [];
   const materials = [];
+  const progress = [];
   const passwordTokens = new Map();
   const studentSessions = new Map();
   const twoFactors = new Map();
@@ -15,10 +16,33 @@ export function createMemoryCertificates() {
   const participant = (id) => participants.find((item) => item.id === id);
   const section = (id) => sections.find((item) => item.id === id);
   // Without the content, as the SQL returns it.
-  const listedMaterial = ({ content: _content, text, ...item }) => ({ ...item, is_text: text ? 1 : 0, section_hidden: section(item.section_id).hidden });
+  const listedMaterial = (item) => {
+    const { content: _content, text, linked_id: _linked, ...source } = sourceOf(item.id);
+    const { id, course_id, section_id, hidden } = item;
+    const uses = materials.filter((other) => sourceOf(other.id).id === source.id).length;
+    return { ...source, id, course_id, section_id, hidden, is_text: text ? 1 : 0, section_hidden: section(section_id).hidden, uses };
+  };
+  const visibleOf = (courseId) => materials.filter((item) => item.course_id === courseId && !item.hidden && !section(item.section_id).hidden);
+  const isDone = (studentId, item) => progress.some((entry) => entry.studentId === studentId && entry.materialId === item.id);
+  /** The material with the content: the one of the other course, when it is linked. */
+  const sourceOf = (id) => {
+    const found = materials.find((item) => item.id === id);
+    return found?.linked_id ? materials.find((item) => item.id === found.linked_id) : found;
+  };
+  /** What other courses link to passes to the first of them before being deleted. */
+  const removeMaterials = (matches) => {
+    for (const source of materials.filter(matches)) {
+      const [heir, ...others] = materials.filter((item) => item.linked_id === source.id && !matches(item));
+      if (!heir) continue;
+      const { id, course_id, section_id, hidden } = heir;
+      Object.assign(heir, source, { id, course_id, section_id, hidden, linked_id: null });
+      for (const other of others) other.linked_id = heir.id;
+    }
+    materials.splice(0, materials.length, ...materials.filter((item) => !matches(item)));
+  };
   const sort = (list, ids) => list.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id));
   const addMaterial = (owner, material) => {
-    materials.push({ id: nextId, course_id: owner.course_id, section_id: owner.id, url: null, file_name: null, file_size: null, hidden: 0, ...material });
+    materials.push({ id: nextId, course_id: owner.course_id, section_id: owner.id, url: null, file_name: null, file_size: null, hidden: 0, description: "", linked_id: null, ...material });
     return nextId++;
   };
   const student = (id) => students.find((item) => item.id === id);
@@ -45,6 +69,15 @@ export function createMemoryCertificates() {
       courses.push({ id: nextId, signature: null, signup_open: 0, schedule: "", address: "", price: "", signup_note: "", hidden: 0, ...course });
       return nextId++;
     },
+    async cloneCourse(id, { name, days }) {
+      const courseId = await this.insertCourse({ ...courses.find((item) => item.id === id), id: nextId, name, days, event_date: days[0]?.date ?? null, hidden: 1, signup_open: 0 });
+      for (const original of sections.filter((item) => item.course_id === id)) {
+        const owner = { ...original, id: nextId++, course_id: courseId };
+        sections.push(owner);
+        for (const item of materials.filter((entry) => entry.section_id === original.id)) addMaterial(owner, { ...item, id: nextId, course_id: courseId, section_id: owner.id });
+      }
+      return courseId;
+    },
     async listCourseDays(id) {
       return courses.find((course) => course.id === id).days.map(copy);
     },
@@ -65,7 +98,8 @@ export function createMemoryCertificates() {
       if (own.some((item) => item.code)) return false;
       const remove = (list, matches) => list.splice(0, list.length, ...list.filter((item) => !matches(item)));
       remove(attendance, (item) => own.some((person) => person.id === item.participant_id));
-      for (const list of [participants, materials, sections]) remove(list, (item) => item.course_id === id);
+      removeMaterials((item) => item.course_id === id);
+      for (const list of [participants, sections]) remove(list, (item) => item.course_id === id);
       remove(courses, (item) => item.id === id);
       return true;
     },
@@ -144,7 +178,7 @@ export function createMemoryCertificates() {
       sort(sections, ids);
     },
     async deleteSection(id) {
-      for (let i = materials.length - 1; i >= 0; i -= 1) if (materials[i].section_id === id) materials.splice(i, 1);
+      removeMaterials((item) => item.section_id === id);
       sections.splice(sections.indexOf(section(id)), 1);
     },
     async listMaterials(courseId) {
@@ -155,19 +189,29 @@ export function createMemoryCertificates() {
       return found ? listedMaterial(found) : null;
     },
     async findText(id) {
-      return materials.find((item) => item.id === id).text ?? "";
+      return sourceOf(id).text ?? "";
     },
     async insertText(owner, { title, text }) {
       return addMaterial(owner, { title, text });
     },
-    async insertLink(owner, { title, url }) {
-      return addMaterial(owner, { title, url });
+    async insertLink(owner, { title, url, description }) {
+      return addMaterial(owner, { title, url, description });
     },
-    async insertFile(owner, { title, fileName, content }) {
-      return addMaterial(owner, { title, file_name: fileName, file_size: content.length, content });
+    async listLibrary(courseId) {
+      const own = new Set(materials.filter((item) => item.course_id === courseId).map((item) => sourceOf(item.id).id));
+      return materials
+        .filter((item) => !item.linked_id && !own.has(item.id))
+        .map((item) => ({ ...listedMaterial(item), course: courses.find((course) => course.id === item.course_id).name }));
     },
-    async updateMaterial(id, changes) {
-      Object.assign(materials.find((item) => item.id === id), changes);
+    async linkMaterials(owner, sourceIds) {
+      for (const id of sourceIds) addMaterial(owner, { title: "", linked_id: id });
+    },
+    async insertFile(owner, { title, description, fileName, content }) {
+      return addMaterial(owner, { title, description, file_name: fileName, file_size: content.length, content });
+    },
+    async updateMaterial(id, { hidden, ...content }) {
+      if (hidden !== undefined) materials.find((item) => item.id === id).hidden = hidden;
+      Object.assign(sourceOf(id), content);
     },
     async moveToSection(id, sectionId) {
       const [moved] = materials.splice(materials.findIndex((item) => item.id === id), 1);
@@ -177,10 +221,21 @@ export function createMemoryCertificates() {
       sort(materials, ids);
     },
     async *readFile(id) {
-      yield materials.find((item) => item.id === id).content;
+      yield sourceOf(id).content;
     },
     async deleteMaterial(id) {
-      materials.splice(materials.findIndex((item) => item.id === id), 1);
+      removeMaterials((item) => item.id === id);
+    },
+    async listDone(studentId, courseId) {
+      return materials.filter((item) => item.course_id === courseId && isDone(studentId, item)).map((item) => item.id);
+    },
+    async setDone(studentId, materialId, doneAt) {
+      const index = progress.findIndex((entry) => entry.studentId === studentId && entry.materialId === materialId);
+      if (doneAt && index < 0) progress.push({ studentId, materialId });
+      if (!doneAt && index >= 0) progress.splice(index, 1);
+    },
+    async listProgress(courseId) {
+      return students.map(({ id }) => ({ student_id: id, done: visibleOf(courseId).filter((item) => isDone(id, item)).length })).filter((item) => item.done > 0);
     },
     async listStudents() {
       return students.map(({ password_hash: hash, ...item }) => ({
@@ -235,7 +290,7 @@ export function createMemoryCertificates() {
         .filter((item) => item.student_id === studentId)
         .map((item) => {
           const course = courses.find(({ id }) => id === item.course_id);
-          return { ...item, course: course.name, event_date: course.event_date, end_date: listed(course).end_date, place: course.place, hours: course.hours, self_paced: course.self_paced, has_content: materials.some((item) => item.course_id === course.id && !item.hidden && !section(item.section_id).hidden) ? 1 : 0 };
+          return { ...item, course: course.name, event_date: course.event_date, end_date: listed(course).end_date, place: course.place, hours: course.hours, self_paced: course.self_paced, items: visibleOf(course.id).length, items_done: visibleOf(course.id).filter((entry) => isDone(studentId, entry)).length };
         });
     },
     async savePasswordToken({ tokenHash, studentId, courseId = null, newEmail = null, news = null, expiresAtMs }) {
