@@ -30,8 +30,8 @@ export function readConfig(env = process.env) {
     mail: {
       from: mailFrom,
       replyTo: env.MAIL_TO || mailFrom,
-      // Who is told about each new sign-up in a course.
-      notifyTo: env.NOTIFY_TO || env.MAIL_TO || mailFrom,
+      // Who is told about each new sign-up and payment receipt.
+      notifyTo: env.NOTIFY_TO || "contato@borgonove.com",
     },
     turnstileSecret: env.TURNSTILE_SECRET || "",
     linkedinOrganizationId: env.LINKEDIN_ORGANIZATION_ID || "",
