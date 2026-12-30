@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useLocation, useNavigate, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { Badge, Button, Dialog, EmptyState, Notice, PageTemplate, Panel, Toast } from "@borgonove/ui";
 import { formatSize, useTitle } from "../text";
 import { FileDialog, LinkDialog, SectionDialog } from "./ContentDialogs";
@@ -37,6 +37,7 @@ function Item({ item, first, last, busy, textUrl, run, onEdit, onRemove }) {
         </p>
       </div>
       <div className="flex flex-wrap items-center gap-x-3 sm:gap-x-4">
+        {Boolean(item.is_text) && <Link className={LINK_BUTTON} to={`${textUrl}/ver`} aria-label={`Ver ${item.title}`}>Ver</Link>}
         <button type="button" className={LINK_BUTTON} disabled={busy} aria-label={`Editar ${item.title}`} onClick={edit}>Editar</button>
         <button
           type="button"

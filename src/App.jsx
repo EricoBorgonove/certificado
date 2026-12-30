@@ -18,6 +18,7 @@ import Senha from "./pages/Senha";
 const CursoMaterial = lazy(() => import("./pages/CursoMaterial"));
 const AdminConteudo = lazy(() => import("./admin/AdminConteudo"));
 const AdminTexto = lazy(() => import("./admin/AdminTexto"));
+const AdminTextoPreview = lazy(() => import("./admin/AdminTextoPreview"));
 const AdminAluno = lazy(() => import("./admin/AdminAluno"));
 const AdminAlunos = lazy(() => import("./admin/AdminAlunos"));
 const AdminCursos = lazy(() => import("./admin/AdminCursos"));
@@ -64,6 +65,7 @@ export default function App() {
               <Route path="/admin/cursos/:id" element={<RequireAdmin><AdminCurso /></RequireAdmin>} />
               <Route path="/admin/cursos/:id/conteudo" element={<RequireAdmin><AdminConteudo /></RequireAdmin>} />
               <Route path="/admin/cursos/:id/conteudo/textos/:textId" element={<RequireAdmin><AdminTexto /></RequireAdmin>} />
+              <Route path="/admin/cursos/:id/conteudo/textos/:textId/ver" element={<RequireAdmin><AdminTextoPreview /></RequireAdmin>} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
           </Suspense>
