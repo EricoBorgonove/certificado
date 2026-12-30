@@ -103,7 +103,7 @@ function courseLines(course, days) {
 export function buildPreEnrollmentEmail({ course, days, name, email, url, from, replyTo }) {
   const hello = `Olá, ${name.split(" ")[0]}!`;
   const intro = `Recebemos a sua pré-matrícula em ${course.name}.`;
-  const next = `Sua matrícula será confirmada depois do pagamento, por Pix ou cartão. Para combinar, fale com a gente no WhatsApp ${WHATSAPP}.`;
+  const next = `Sua matrícula será confirmada depois do pagamento, por Pix ou cartão. O QR Code e o código do Pix estão na área do aluno. Para pagar com cartão ou tirar dúvidas, fale com a gente no WhatsApp ${WHATSAPP}.`;
   const lines = [...courseLines(course, days), ...(course.price ? [["Valor", course.price]] : [])];
   const payUrl = whatsappUrl(course.name, { toPay: true });
   const help = "Você acompanha a situação da matrícula na área do aluno:";

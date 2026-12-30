@@ -46,7 +46,9 @@ uma sessão em `/admin/acesso`. Sem sessão, qualquer página de `/admin` leva a
      curso e marque **Inscrições abertas**. Quem se inscreve confirma o e-mail e entra como pré-matriculado.
      Mudar para Matriculado também aprova o cadastro e manda ao aluno um e-mail confirmando a matrícula. Ela fecha sozinha depois da data do curso.
      Cada nova inscrição manda um e-mail para você, com os dados do aluno e o link do curso no painel, e outro para o aluno,
-     com o valor e o WhatsApp para combinar o pagamento. No curso livre, só você recebe.
+     com o valor e como pagar. No curso livre, só você recebe.
+     Na área do aluno, o pré-matriculado vê o QR Code e o código do Pix (`shared/pix.js`, sem valor: ele digita o preço)
+     e os botões do WhatsApp para mandar o comprovante ou pagar com cartão.
    - **Página inicial do site**: o curso com horário, endereço e preço preenchidos aparece lá até a data dele, mesmo com
      as inscrições fechadas. **Ocultar da página inicial**, no mesmo bloco, tira o curso de lá. O site lê `GET /api/cursos`.
    - **Curso livre** (**Novo curso livre**): sem data, chamada e certificado. Quem se inscreve informa só nome e e-mail,
