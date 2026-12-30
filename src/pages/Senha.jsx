@@ -15,7 +15,7 @@ export default function Senha() {
   const [password, setPassword] = useState("");
   const [repeated, setRepeated] = useState("");
   const [visible, setVisible] = useState(false);
-  // The last one the server found easy: only it knows the name, the phone and the CPF.
+  // The last one only the server could refuse: by the name, the phone and the CPF, or because it leaked.
   const [refusedPassword, setRefusedPassword] = useState(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -35,7 +35,7 @@ export default function Senha() {
     setBusy(true);
     const result = await studentApi("/senha", { code, password });
     setBusy(false);
-    if (result.error === "SENHA_FRACA") setRefusedPassword(password);
+    if (["SENHA_FRACA", "SENHA_VAZADA"].includes(result.error)) setRefusedPassword(password);
     // With the two-step verification on, the login still asks for the code of the app.
     if (result.ok) navigate(result.signedIn ? "/aluno" : "/entrar", { replace: true, state: result.signedIn ? null : { passwordSaved: true } });
     else setError(t.loginErrors[result.error] ?? t.errorText);

@@ -1,7 +1,7 @@
 import { checkPassword } from "../shared/password";
 import { useText } from "./text";
 
-/** The rules of the new password, each one marked as soon as it is met. `refused`: the server found it easy. */
+/** The rules of the new password, each one marked as soon as it is met. `refused`: the server found it easy or leaked. */
 export default function PasswordRules({ id, password, email, refused }) {
   const { t } = useText();
   const checked = checkPassword(password, { email });
