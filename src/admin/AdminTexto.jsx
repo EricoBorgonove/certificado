@@ -4,6 +4,7 @@ import { Button, Dialog, Field, Notice, PageTemplate, Panel, Toast } from "@borg
 import { COURSE_TEXT_MAX } from "../../shared/materials";
 import { useTitle } from "../text";
 import { SectionSelect, SharedNotice } from "./ContentDialogs";
+import { uploadTextImage } from "./textImage";
 import { useCertificatesApi } from "./useCertificatesApi";
 
 const RichTextEditor = lazy(() => import("@borgonove/ui/RichTextEditor"));
@@ -50,9 +51,9 @@ function TextForm({ course, sections, item, saved, onLeave, api }) {
         <div className="ui-field">
           <span id={`${ID}-label`} className="text-sm font-semibold">Texto</span>
           <Suspense fallback={<p role="status">Carregando o editor…</p>}>
-            <RichTextEditor id={ID} value={form.text} onChange={(text) => setForm((current) => ({ ...current, text }))} labelledBy={`${ID}-label`} describedBy={`${ID}-help`} invalid={tooLong} />
+            <RichTextEditor id={ID} value={form.text} onChange={(text) => setForm((current) => ({ ...current, text }))} uploadImage={(file) => uploadTextImage(api, file)} labelledBy={`${ID}-label`} describedBy={`${ID}-help`} invalid={tooLong} />
           </Suspense>
-          <p id={`${ID}-help`} className="ui-muted">Selecione o texto e use os botões para formatar.</p>
+          <p id={`${ID}-help`} className="ui-muted">Selecione o texto e use os botões para formatar. Para pôr uma imagem, use o botão Imagem, cole ou arraste para o texto.</p>
         </div>
         <div className="ui-actions">
           <Button type="submit" disabled={busy || !changed || tooLong || !form.text.trim()}>{busy ? "Salvando…" : "Salvar e voltar"}</Button>
