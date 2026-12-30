@@ -5,6 +5,7 @@ import nodemailer from "nodemailer";
 import { buildCertificatesApp } from "./app.js";
 import { readConfig } from "./config.js";
 import { createAuthRepository, createPool, readDbConfig } from "./db.js";
+import { addReadyCourses } from "./readyCourses.js";
 import { createCertificateRepository, migrateCertificates } from "./repository.js";
 
 const config = readConfig();
@@ -28,12 +29,14 @@ const mailer =
       })
     : null;
 
+const repository = pool ? createCertificateRepository(pool) : undefined;
+
 const app = await buildCertificatesApp({
   distDir: path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "dist"),
   publicUrl: config.publicUrl,
   linkedinOrganizationId: config.linkedinOrganizationId,
   authRepository: pool ? createAuthRepository(pool) : undefined,
-  repository: pool ? createCertificateRepository(pool) : undefined,
+  repository,
   mailer,
   mail: config.mail,
   turnstileSecret: config.turnstileSecret,
@@ -43,8 +46,11 @@ const app = await buildCertificatesApp({
   logger: { level: config.production ? "info" : "debug" },
 });
 
-if (pool) await migrateCertificates(pool);
-else app.log.warn("DB_NAME/DB_USER ausentes: a validação e o painel vão responder com erro.");
+if (pool) {
+  await migrateCertificates(pool);
+  // Without them the rest works: a failure here never keeps the app from starting.
+  await addReadyCourses(repository).catch((error) => app.log.error(error, "Falha ao criar os cursos prontos"));
+} else app.log.warn("DB_NAME/DB_USER ausentes: a validação e o painel vão responder com erro.");
 
 if (!config.turnstileSecret) app.log.warn("TURNSTILE_SECRET ausente: o login e o cadastro estão sem a verificação da Cloudflare.");
 

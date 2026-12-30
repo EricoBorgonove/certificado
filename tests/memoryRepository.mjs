@@ -11,6 +11,7 @@ export function createMemoryCertificates() {
   const studentSessions = new Map();
   const twoFactors = new Map();
   const receipts = new Map();
+  const readyCourses = new Set();
   let nextId = 1;
   const listed = (course) => ({ ...course, end_date: course.days.at(-1)?.date ?? null });
   const copy = (value) => (value ? { ...value } : null);
@@ -69,6 +70,16 @@ export function createMemoryCertificates() {
     async insertCourse(course) {
       courses.push({ id: nextId, signature: null, signup_open: 0, schedule: "", address: "", price: "", signup_note: "", hidden: 0, ...course });
       return nextId++;
+    },
+    async insertReadyCourse(slug, course, content) {
+      if (readyCourses.has(slug)) return false;
+      readyCourses.add(slug);
+      const courseId = await this.insertCourse({ ...course, days: [] });
+      for (const { title, texts } of content) {
+        await this.insertSection(courseId, title);
+        for (const text of texts) await this.insertText(sections.at(-1), text);
+      }
+      return true;
     },
     async cloneCourse(id, { name, days }) {
       const courseId = await this.insertCourse({ ...courses.find((item) => item.id === id), id: nextId, name, days, event_date: days[0]?.date ?? null, hidden: 1, signup_open: 0 });

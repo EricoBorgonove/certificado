@@ -366,6 +366,27 @@ export function createCertificateRepository(pool) {
     },
 
     /**
+     * A course written in server/courses, with its sections and texts and the sign-up closed. Only once
+     * for each slug, all of it or nothing: false when it was added before, even if deleted since.
+     */
+    async insertReadyCourse(slug, course, sections) {
+      const fields = [...COURSE_FIELDS, "self_paced"];
+      return transaction(async (connection) => {
+        const [{ affectedRows }] = await connection.execute("INSERT IGNORE INTO cert_ready_courses (slug) VALUES (?)", [slug]);
+        if (affectedRows === 0) return false;
+        const [{ insertId: courseId }] = await connection.execute(
+          `INSERT INTO cert_courses (${fields.join(", ")}) VALUES (${fields.map(() => "?").join(", ")})`,
+          fields.map((field) => course[field]),
+        );
+        for (const [index, { title, texts }] of sections.entries()) {
+          const [{ insertId: id }] = await connection.execute("INSERT INTO cert_sections (course_id, title, position) VALUES (?, ?, ?)", [courseId, title, index + 1]);
+          for (const text of texts) await insertMaterial(connection, { id, course_id: courseId }, text);
+        }
+        return true;
+      });
+    },
+
+    /**
      * A new course with the data, the signature and all the content of another, without its students.
      * It starts with the sign-up closed and out of the site's home page. The files are copied too, so
      * changing one course does not change the other; what was linked stays linked.
