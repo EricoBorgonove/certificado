@@ -71,6 +71,8 @@ uma sessão em `/admin/acesso`. Sem sessão, qualquer página de `/admin` leva a
    - Na primeira vez, o texto e os materiais da versão anterior vão para uma seção chamada "Conteúdo".
    - **Cursos prontos**: os de `server/courses` são criados uma vez, quando a aplicação inicia, como curso livre e com as inscrições
      fechadas. Depois disso valem as mudanças feitas no painel: o arquivo não é lido de novo, e um curso excluído não volta.
+     O que for acrescentado depois a um curso já criado fica em uma subpasta, listada em `additions` (`server/readyCourses.js`): entra uma vez, no fim de cada lição,
+     sem apagar o que foi editado no painel.
 6. **Clonar curso**, no topo da página do curso: cria outro com os dados, a assinatura, os textos da inscrição e uma cópia de todo o
    conteúdo, sem alunos. Mudar um não muda o outro, menos nos materiais vinculados. O novo começa com as inscrições fechadas e oculto da página inicial.
 7. **Excluir curso**, no fim da página do curso: pede confirmação e apaga o curso com matrículas, chamadas e conteúdo; os
