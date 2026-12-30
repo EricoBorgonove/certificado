@@ -61,6 +61,8 @@ export function registerStudentPassword(app, options) {
     requestEmailLimit = { limit: 4, windowMs: WINDOW_MS },
     // Throws when the request did not come from a person (turnstile.js).
     requireHuman,
+    // Whether the password is in a known data breach (leakedPassword.js).
+    isLeaked,
     // Resolves to the course, or null when its sign-up is closed.
     findOpenCourse,
     // Enters the student in the course.
@@ -143,6 +145,8 @@ export function registerStudentPassword(app, options) {
     // Checked first: a password that is refused must not use up the code.
     const ownerId = await repository.findPasswordTokenOwner(tokenHash, now());
     const password = normalizePassword(request.body?.password, ownerId ? await repository.findStudent(ownerId) : null);
+    // Only with a code that works: nobody uses this route just to look passwords up.
+    if (ownerId && (await isLeaked(password))) throw new CertificateError("SENHA_VAZADA", 400, "password");
     const token = await repository.takePasswordToken(tokenHash, now());
     if (!token) throw new CertificateError("CODIGO_INVALIDO", 410, "code");
     const { studentId, courseId, news } = token;

@@ -15,6 +15,7 @@ import { isCourseName } from "../shared/course.js";
 import { formatHours, hasTimes } from "../shared/schedule.js";
 import { isProfileComplete, PROFILE_FIELDS } from "../shared/profile.js";
 import { registerStudentTwoFactor } from "./studentTwoFactor.js";
+import { createLeakChecker } from "./leakedPassword.js";
 import { createTurnstileVerifier } from "./turnstile.js";
 import { checkSecondFactor } from "./twoFactor.js";
 import { buildApprovalEmail, buildCertificateEmail, buildEnrollmentEmail, buildPreEnrollmentEmail, buildSignupNotice, escapeHtml } from "./email.js";
@@ -111,6 +112,7 @@ export async function buildCertificatesApp({
     request.log.error({ err: { name: error?.name, code: error?.code, message: String(error?.message).slice(0, 300) } }, message);
 
   const verifyHuman = createTurnstileVerifier({ secret: turnstileSecret, fetchImpl, logError: (error, message) => logError(app, error, message) });
+  const isLeaked = createLeakChecker({ fetchImpl, logError: (error, message) => logError(app, error, message) });
   /** Refuses the request when Cloudflare does not confirm it came from a person. */
   async function requireHuman(request) {
     if (!(await verifyHuman(request.body?.turnstileToken, request.ip))) throw new CertificateError("CAPTCHA_INVALIDO", 403);
@@ -291,6 +293,7 @@ export async function buildCertificatesApp({
       allowedOrigins,
       now,
       requireHuman,
+      isLeaked,
       findOpenCourse,
       enter,
       recordConsent,
