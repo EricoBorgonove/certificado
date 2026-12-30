@@ -7,6 +7,7 @@ export function createMemoryCertificates() {
   const sections = [];
   const materials = [];
   const progress = [];
+  const images = new Map();
   const passwordTokens = new Map();
   const studentSessions = new Map();
   const twoFactors = new Map();
@@ -232,6 +233,12 @@ export function createMemoryCertificates() {
     },
     async insertText(owner, { title, text }) {
       return addMaterial(owner, { title, text });
+    },
+    async insertImage({ id, type, content }) {
+      images.set(id, { type, content });
+    },
+    async findImage(id) {
+      return copy(images.get(id));
     },
     async insertLink(owner, { title, url, description }) {
       return addMaterial(owner, { title, url, description });

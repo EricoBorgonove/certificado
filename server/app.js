@@ -13,6 +13,7 @@ import { renderCertificate } from "./pdf.js";
 import { createStudentSessions, registerStudentPassword } from "./studentAuth.js";
 import { COURSE_TEXT_MAX, MATERIAL_MAX_BYTES } from "../shared/materials.js";
 import { RECEIPT_MAX_BYTES } from "../shared/receipt.js";
+import { IMAGE_MAX_BYTES } from "../shared/images.js";
 import { isCourseName } from "../shared/course.js";
 import { formatHours, hasTimes } from "../shared/schedule.js";
 import { isProfileComplete, PROFILE_FIELDS } from "../shared/profile.js";
@@ -21,6 +22,7 @@ import { createLeakChecker } from "./leakedPassword.js";
 import { createTurnstileVerifier } from "./turnstile.js";
 import { checkSecondFactor } from "./twoFactor.js";
 import { buildApprovalEmail, buildCertificateEmail, buildEnrollmentEmail, buildPreEnrollmentEmail, buildReceiptNotice, buildSignupNotice, escapeHtml } from "./email.js";
+import { isImageId, normalizeImage } from "./images.js";
 import { moveId, normalizeDescription, normalizeFile, normalizeLink, normalizeText, normalizeTitle, sendMaterial } from "./materials.js";
 import { normalizeProfile } from "./profile.js";
 import { CertificateError, createCode, isValidDate, longPeriod, normalizeCode, normalizeCourse, normalizeEmail, normalizeName, normalizeNews, normalizeSignup, normalizeStatus, parseId, parseSignature, parseStudentLine, shiftDays, toAnswer } from "./rules.js";
@@ -402,6 +404,16 @@ export async function buildCertificatesApp({
       const material = await openMaterialOf(request);
       if (!material.is_text) throw new CertificateError("MATERIAL_NAO_ENCONTRADO", 404);
       return { ok: true, title: material.title, text: await repository.findText(material.id) };
+    });
+
+    /**
+     * An image of a text. Without login: the student and the admin have different cookies, each for its own
+     * addresses, and the same text is shown to both. The id cannot be guessed, and the content never changes.
+     */
+    scope.get("/api/imagens/:id", async (request, reply) => {
+      const image = isImageId(request.params.id) ? await repository.findImage(request.params.id) : null;
+      if (!image) throw new CertificateError("NAO_ENCONTRADO", 404);
+      return reply.type(image.type).header("Cache-Control", "public, max-age=31536000, immutable").header("X-Robots-Tag", "noindex").send(image.content);
     });
 
     /** The student marks the item as done, or takes the mark off. */
@@ -839,6 +851,11 @@ export async function buildCertificatesApp({
         // Checked before the body too: only the admin makes the server receive a large file.
         if (!(await guard(request, reply))) return reply;
       };
+      routes.post("/imagens", { bodyLimit: IMAGE_MAX_BYTES, onRequest: beforeUpload }, async (request, reply) => {
+        const image = normalizeImage(request.body);
+        await repository.insertImage(image);
+        return reply.code(201).send({ ok: true, url: `/api/imagens/${image.id}` });
+      });
       routes.post("/secoes/:id/arquivos", { bodyLimit: MATERIAL_MAX_BYTES, onRequest: beforeUpload }, async (request) => {
         const section = await sectionOf(request);
         await repository.insertFile(section, normalizeFile({ title: request.query.titulo, fileName: request.query.nome, description: request.query.descricao }, request.body));

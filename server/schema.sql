@@ -159,6 +159,16 @@ CREATE TABLE IF NOT EXISTS cert_course_days (
   CONSTRAINT fk_cert_course_days_course FOREIGN KEY (course_id) REFERENCES cert_courses (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- The images inside the texts, which have their address. They belong to no course: a
+-- cloned or linked text shows the same image.
+CREATE TABLE IF NOT EXISTS cert_images (
+  id CHAR(32) NOT NULL,
+  type VARCHAR(20) NOT NULL,
+  content MEDIUMBLOB NOT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- The payment receipt sent by a pre-enrolled student. A new one takes the place of the last.
 CREATE TABLE IF NOT EXISTS cert_receipts (
   participant_id INT UNSIGNED NOT NULL,

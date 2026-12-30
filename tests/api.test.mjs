@@ -94,7 +94,7 @@ describe("regras", () => {
 
   test("o esquema cria só as tabelas dos certificados", () => {
     const statements = schemaStatements();
-    assert.equal(statements.length, 14);
+    assert.equal(statements.length, 15);
     for (const statement of statements) assert.match(statement, /^CREATE TABLE IF NOT EXISTS cert_/);
   });
 });
@@ -1114,6 +1114,23 @@ describe("API", () => {
     const other = await student("GET", "", undefined, { cookie });
     assert.equal(other.headers["x-frame-options"], "DENY");
     assert.match(other.headers["content-security-policy"], /frame-ancestors 'none'/);
+  });
+
+  test("imagens nos textos: só o painel envia, só o que é imagem, com endereço que não dá para adivinhar", async () => {
+    const send = (content, headers) => call("POST", "imagens", content, { "content-type": "application/octet-stream", ...headers });
+    const png = Buffer.from(PNG, "base64");
+    assert.equal((await send(png, { cookie: "" })).statusCode, 401);
+    assert.equal((await send(png, { "x-csrf-token": "x" })).statusCode, 403);
+    for (const content of ["<svg onload=alert(1)>", "%PDF-1"]) assert.equal((await send(Buffer.from(content))).json().error, "IMAGEM_INVALIDA");
+    assert.equal((await send(Buffer.alloc(5 * 1024 * 1024 + 1))).statusCode, 413);
+    const response = await send(png);
+    assert.equal(response.statusCode, 201);
+    const { url } = response.json();
+    assert.match(url, /^\/api\/imagens\/[0-9a-f]{32}$/);
+
+    const image = await app.inject(url);
+    assert.deepEqual([image.statusCode, image.headers["content-type"], image.rawPayload.equals(png)], [200, "image/png", true]);
+    for (const id of ["1", "0".repeat(32)]) assert.equal((await app.inject(`/api/imagens/${id}`)).statusCode, 404);
   });
 
   test("clonar curso: leva os dados e o conteúdo, sem alunos, e mudar um não muda o outro", async () => {
