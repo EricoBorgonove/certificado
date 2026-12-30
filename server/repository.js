@@ -387,6 +387,50 @@ export function createCertificateRepository(pool) {
     },
 
     /**
+     * Adds text to the end of lessons of a ready course and, after each, the page with the answers. Only
+     * once for each key, all or nothing. What the admin wrote stays: the course gets the new name only if
+     * it still has the old one. Returns the titles that are no longer in the course.
+     */
+    async extendReadyCourse(slug, key, { oldName, name, lessons }) {
+      return transaction(async (connection) => {
+        const [{ affectedRows }] = await connection.execute("INSERT IGNORE INTO cert_ready_courses (slug) VALUES (?)", [key]);
+        if (affectedRows === 0) return [];
+        // The course and its row were created together. A clone is newer, and a deleted course is not replaced by it.
+        const [[course]] = await connection.execute(
+          `SELECT c.id FROM cert_courses c JOIN cert_ready_courses r ON r.slug = ?
+          WHERE c.self_paced = 1 AND ABS(TIMESTAMPDIFF(SECOND, r.added_at, c.created_at)) <= 5 ORDER BY c.id LIMIT 1`,
+          [slug],
+        );
+        if (!course) return [];
+        await connection.execute("UPDATE cert_courses SET name = ? WHERE id = ? AND name = ?", [name, course.id, oldName]);
+        const missing = [];
+        for (const { title, text, answers } of lessons) {
+          const [[lesson]] = await connection.execute(
+            "SELECT id, section_id, position, hidden FROM cert_materials WHERE course_id = ? AND title = ? AND text IS NOT NULL ORDER BY id LIMIT 1",
+            [course.id, title],
+          );
+          if (!lesson) {
+            missing.push(title);
+            continue;
+          }
+          await connection.execute("UPDATE cert_materials SET text = CONCAT(text, ?) WHERE id = ?", [`\n\n${text}`, lesson.id]);
+          if (!answers) continue;
+          const position = Number(lesson.position) + 1;
+          await connection.execute("UPDATE cert_materials SET position = position + 1 WHERE section_id = ? AND position >= ?", [lesson.section_id, position]);
+          await connection.execute("INSERT INTO cert_materials (course_id, section_id, position, title, text, hidden) VALUES (?, ?, ?, ?, ?, ?)", [
+            course.id,
+            lesson.section_id,
+            position,
+            answers.title,
+            answers.text,
+            lesson.hidden,
+          ]);
+        }
+        return missing;
+      });
+    },
+
+    /**
      * A new course with the data, the signature and all the content of another, without its students.
      * It starts with the sign-up closed and out of the site's home page. The files are copied too, so
      * changing one course does not change the other; what was linked stays linked.

@@ -11,7 +11,8 @@ export function createMemoryCertificates() {
   const studentSessions = new Map();
   const twoFactors = new Map();
   const receipts = new Map();
-  const readyCourses = new Set();
+  // The course of each slug; null for what was added to one.
+  const readyCourses = new Map();
   let nextId = 1;
   const listed = (course) => ({ ...course, end_date: course.days.at(-1)?.date ?? null });
   const copy = (value) => (value ? { ...value } : null);
@@ -73,13 +74,33 @@ export function createMemoryCertificates() {
     },
     async insertReadyCourse(slug, course, content) {
       if (readyCourses.has(slug)) return false;
-      readyCourses.add(slug);
       const courseId = await this.insertCourse({ ...course, days: [] });
+      readyCourses.set(slug, courseId);
       for (const { title, texts } of content) {
         await this.insertSection(courseId, title);
         for (const text of texts) await this.insertText(sections.at(-1), text);
       }
       return true;
+    },
+    async extendReadyCourse(slug, key, { oldName, name, lessons }) {
+      if (readyCourses.has(key)) return [];
+      readyCourses.set(key, null);
+      const course = courses.find((item) => item.id === readyCourses.get(slug));
+      if (!course) return [];
+      if (course.name === oldName) course.name = name;
+      const missing = [];
+      for (const { title, text, answers } of lessons) {
+        const lesson = materials.find((item) => item.course_id === course.id && item.title === title);
+        if (!lesson) {
+          missing.push(title);
+          continue;
+        }
+        lesson.text += `\n\n${text}`;
+        if (!answers) continue;
+        addMaterial(section(lesson.section_id), { ...answers, hidden: lesson.hidden });
+        materials.splice(materials.indexOf(lesson) + 1, 0, materials.pop());
+      }
+      return missing;
     },
     async cloneCourse(id, { name, days }) {
       const courseId = await this.insertCourse({ ...courses.find((item) => item.id === id), id: nextId, name, days, event_date: days[0]?.date ?? null, hidden: 1, signup_open: 0 });
