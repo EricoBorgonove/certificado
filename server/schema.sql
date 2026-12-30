@@ -158,3 +158,13 @@ CREATE TABLE IF NOT EXISTS cert_course_days (
   PRIMARY KEY (course_id, class_date),
   CONSTRAINT fk_cert_course_days_course FOREIGN KEY (course_id) REFERENCES cert_courses (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- The payment receipt sent by a pre-enrolled student. A new one takes the place of the last.
+CREATE TABLE IF NOT EXISTS cert_receipts (
+  participant_id INT UNSIGNED NOT NULL,
+  file_name VARCHAR(160) NOT NULL,
+  content MEDIUMBLOB NOT NULL,
+  sent_at DATETIME NOT NULL,
+  PRIMARY KEY (participant_id),
+  CONSTRAINT fk_cert_receipts_participant FOREIGN KEY (participant_id) REFERENCES cert_participants (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

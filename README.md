@@ -21,7 +21,7 @@ npm test
    Para enviar por e-mail: `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`,
    `MAIL_FROM` e `MAIL_TO`, como no site. Para a verificação da Cloudflare (Turnstile) no login e no cadastro:
    `TURNSTILE_SECRET`, também a do site. Opcionais: `LINKEDIN_ORGANIZATION_ID` e
-   `NOTIFY_TO`, o endereço que recebe o aviso de nova inscrição (sem ela, vai para `MAIL_TO`).
+   `NOTIFY_TO`, o endereço que recebe os avisos de nova inscrição e de comprovante (sem ela, vai para `contato@borgonove.com`).
 4. **Domains**: `certificados.borgonove.com`, porta `3000`, HTTPS ligado.
 
 As tabelas `cert_*` são criadas quando a aplicação inicia. `admin_users`, `admin_sessions` e `admin_tickets` são
@@ -46,7 +46,10 @@ uma sessão em `/admin/acesso`. Sem sessão, qualquer página de `/admin` leva a
      curso e marque **Inscrições abertas**. Quem se inscreve confirma o e-mail e entra como pré-matriculado.
      Mudar para Matriculado também aprova o cadastro e manda ao aluno um e-mail confirmando a matrícula. Ela fecha sozinha depois da data do curso.
      Cada nova inscrição manda um e-mail para você, com os dados do aluno e o link do curso no painel, e outro para o aluno,
-     com o valor e o WhatsApp para combinar o pagamento. No curso livre, só você recebe.
+     com o valor e como pagar. No curso livre, só você recebe.
+     Na área do aluno, o pré-matriculado vê o QR Code e o código do Pix (`shared/pix.js`, sem valor: ele digita o preço)
+     anexa o comprovante (PDF ou imagem, até 10 MB) ou combina o cartão pelo WhatsApp. O comprovante manda um e-mail para
+     você e aparece em **Alunos do curso**, com **Ver comprovante** e **Dar baixa**, que muda para Matriculado e avisa o aluno.
    - **Página inicial do site**: o curso com horário, endereço e preço preenchidos aparece lá até a data dele, mesmo com
      as inscrições fechadas. **Ocultar da página inicial**, no mesmo bloco, tira o curso de lá. O site lê `GET /api/cursos`.
    - **Curso livre** (**Novo curso livre**): sem data, chamada e certificado. Quem se inscreve informa só nome e e-mail,

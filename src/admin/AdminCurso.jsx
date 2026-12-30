@@ -94,6 +94,11 @@ function Course({ id }) {
   const notEnrolled = students.filter((student) => !participants.some((person) => person.student_id === student.id));
   const presences = (person) => classes.filter((day) => day.present.includes(person.id)).length;
 
+  const receipts = participants.filter((person) => person.receipt_at && person.status === "pending").length;
+
+  const changeStatus = (person, status) =>
+    run(`matriculas/${person.id}`, { method: "PATCH", body: { status } }, ({ notice: sent }) => `Situação de ${person.name} salva.${STATUS_NOTICES[sent] ?? ""}`);
+
   /** The form shows its own result, so the message of run() would repeat it. */
   async function saveCourse(form) {
     const result = await run(`cursos/${course.id}`, { method: "PUT", body: form });
@@ -201,6 +206,7 @@ function Course({ id }) {
       <SignupSettings key={`signup-${course.id}`} course={course} days={days} started={details.started} publicUrl={publicUrl} busy={busy} run={run} setNotice={setNotice} />
 
       <Panel title="Alunos do curso">
+        {receipts > 0 && <Notice>{receipts === 1 ? "1 comprovante aguarda a sua conferência." : `${receipts} comprovantes aguardam a sua conferência.`} Confira o pagamento na sua conta antes de dar baixa.</Notice>}
         {!selfPaced && <div className="ui-field max-w-xs">
           <label htmlFor={statusId}>Incluir como</label>
           <Select id={statusId} value={newStatus} onChange={(event) => setNewStatus(event.target.value)}>
@@ -260,10 +266,16 @@ function Course({ id }) {
                         className="min-w-[11rem]"
                         value={person.status}
                         disabled={busy || Boolean(person.code)}
-                        onChange={(event) => run(`matriculas/${person.id}`, { method: "PATCH", body: { status: event.target.value } }, ({ notice: sent }) => `Situação de ${person.name} salva.${STATUS_NOTICES[sent] ?? ""}`)}
+                        onChange={(event) => changeStatus(person, event.target.value)}
                       >
                         {statusesOf(person).map(([status, label]) => <option key={status} value={status}>{label}</option>)}
                       </Select>
+                      {person.receipt_at && (
+                        <div className="mt-2 grid gap-2">
+                          <a className="underline" href={`/api/admin/certificados/matriculas/${person.id}/comprovante`} target="_blank" rel="noreferrer">Ver comprovante de {formatDate(person.receipt_at.slice(0, 10))}</a>
+                          {person.status === "pending" && <Button className="w-fit" disabled={busy} aria-label={`Dar baixa no pagamento de ${person.name}`} onClick={() => changeStatus(person, "enrolled")}>Dar baixa</Button>}
+                        </div>
+                      )}
                     </td>
                     {!selfPaced && <td className="p-3 whitespace-nowrap">{classes.length > 0 ? `${presences(person)} de ${classes.length}` : <span className="ui-muted">Sem chamada</span>}</td>}
                     {content.visible > 0 && <td className="p-3 whitespace-nowrap">{person.items_done} de {content.visible}</td>}

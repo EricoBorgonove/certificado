@@ -238,8 +238,8 @@ const PROFILE_KEYS = PROFILE_FIELDS.map((field) => field.key);
 const STUDENT = `SELECT id, name, email, password_hash IS NOT NULL AS has_password, approval, accepted_at, news, ${PROFILE_KEYS.join(", ")}
   FROM cert_students`;
 const PARTICIPANTS = `SELECT p.id, p.course_id, p.student_id, s.name, s.email, s.password_hash IS NOT NULL AS has_password,
-  p.status, p.code, p.issued_at, p.revoked_at, p.emailed_at
-  FROM cert_participants p JOIN cert_students s ON s.id = p.student_id`;
+  p.status, p.code, p.issued_at, p.revoked_at, p.emailed_at, r.sent_at AS receipt_at
+  FROM cert_participants p JOIN cert_students s ON s.id = p.student_id LEFT JOIN cert_receipts r ON r.participant_id = p.id`;
 
 /**
  * Every query of the certificates app. tests/memoryRepository.mjs
@@ -472,6 +472,16 @@ export function createCertificateRepository(pool) {
     async deleteParticipant(id) {
       const result = await rows("DELETE FROM cert_participants WHERE id = ? AND code IS NULL", [id]);
       return result.affectedRows > 0;
+    },
+
+    // --- Payment receipts
+    async saveReceipt(participantId, { fileName, content }, sentAt) {
+      await rows("REPLACE INTO cert_receipts (participant_id, file_name, content, sent_at) VALUES (?, ?, ?, ?)", [participantId, fileName, content, sentAt]);
+    },
+
+    async findReceipt(participantId) {
+      const [receipt] = await rows("SELECT file_name, content FROM cert_receipts WHERE participant_id = ?", [participantId]);
+      return receipt ?? null;
     },
 
     // --- Roll call
@@ -734,7 +744,7 @@ export function createCertificateRepository(pool) {
     async listStudentCourses(studentId) {
       return rows(
         `SELECT p.id, p.course_id, p.status, p.code, p.issued_at, p.revoked_at, c.name AS course, c.event_date, ${END_DATE}, c.place, c.hours,
-          c.self_paced,
+          c.self_paced, c.price, (SELECT r.sent_at FROM cert_receipts r WHERE r.participant_id = p.id) AS receipt_at,
           (SELECT COUNT(*) FROM ${VISIBLE_MATERIALS} WHERE m.course_id = c.id) AS items,
           (SELECT COUNT(*) FROM ${VISIBLE_MATERIALS} JOIN cert_progress d ON d.material_id = m.id AND d.student_id = p.student_id WHERE m.course_id = c.id) AS items_done
         FROM cert_participants p JOIN cert_courses c ON c.id = p.course_id

@@ -5,6 +5,7 @@ import { ProgressBar } from "../CourseItems";
 import EmailChange from "../EmailChange";
 import { formatHours } from "../../shared/schedule";
 import NewsSetting from "../NewsSetting";
+import PixPayment from "../PixPayment";
 import ProfileForm from "../ProfileForm";
 import { studentApi } from "../studentApi";
 import { formatDate, formatPeriod, linkedinUrl, useText, useTitle, whatsappUrl } from "../text";
@@ -42,7 +43,7 @@ function Attendance({ item }) {
   );
 }
 
-function CourseCard({ item }) {
+function CourseCard({ item, onReceipt }) {
   const { t, language } = useText();
   const inClass = item.status === "enrolled" || item.status === "finished";
   const content = item.hasContent
@@ -70,8 +71,10 @@ function CourseCard({ item }) {
         <p className="ui-muted">
           {formatPeriod(item.date, item.endDate, language)}, {item.place}. {item.hours} {item.hours === 1 ? t.hour : t.hoursUnit}.
         </p>
-        {item.status === "pending" && <p className="mt-2">{t.pendingText} <a className="underline" href={whatsappUrl(item.course, { toPay: true })} target="_blank" rel="noreferrer">WhatsApp (92) 98255-3114</a>.</p>}
+        {item.status === "pending" && item.price && <p className="mt-2">{t.pendingPayment}</p>}
+        {item.status === "pending" && !item.price && <p className="mt-2">{t.pendingText} <a className="underline" href={whatsappUrl(item.course, { toPay: true })} target="_blank" rel="noreferrer">WhatsApp (92) 98255-3114</a>.</p>}
       </header>
+      {item.status === "pending" && item.price && <PixPayment item={item} onSent={onReceipt} />}
       {item.status === "pending" && (
         <section>
           <h3 className="mb-2 font-semibold">{t.days}</h3>
@@ -181,7 +184,7 @@ export default function Aluno() {
       {!coursesFirst && profile}
       {editing && <EmailChange onChanged={() => finishEditing(t.emailChanged)} />}
       {area.approved && area.courses.length === 0 && <EmptyState title={t.noCourses} description={t.noCoursesText} />}
-      {area.courses.map((item) => <CourseCard key={item.id} item={item} />)}
+      {area.courses.map((item) => <CourseCard key={item.id} item={item} onReceipt={async () => setArea(await studentApi())} />)}
       {coursesFirst && profile}
       {newsApart && (
         <Panel title={t.newsTitle}>

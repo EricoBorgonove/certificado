@@ -92,7 +92,7 @@ describe("regras", () => {
 
   test("o esquema cria só as tabelas dos certificados", () => {
     const statements = schemaStatements();
-    assert.equal(statements.length, 12);
+    assert.equal(statements.length, 13);
     for (const statement of statements) assert.match(statement, /^CREATE TABLE IF NOT EXISTS cert_/);
   });
 });
@@ -843,12 +843,62 @@ describe("API", () => {
     assert.equal(received().length, 1);
     for (const text of ["Data: 8 de janeiro de 2027, das 8h às 17h", "Valor: R$ 250", "WhatsApp (92) 98255-3114", "https://wa.me/5592982553114?text="]) assert.ok(received()[0].text.includes(text), text);
 
+    // The area shows the price only to who still has to pay.
+    const area = async () => (await student("GET", "", undefined, bia)).json().courses[0];
+    assert.equal((await area()).price, "R$ 250");
+    const [person] = (await call("GET", `cursos/${course.id}`)).json().participants;
+    await call("PATCH", `matriculas/${person.id}`, { status: "enrolled" });
+    assert.equal((await area()).price, undefined);
+
     await student("POST", "/inscricao", { courseId: course.id }, bia);
     const { course: free } = (await call("POST", "cursos", { self_paced: true, name: "Python livre" })).json();
     await call("PUT", `cursos/${free.id}/inscricao`, { signup_open: true });
     await student("POST", "/inscricao", { courseId: free.id }, bia);
     await settle();
     assert.equal(received().length, 1);
+  });
+
+  test("comprovante: o pré-matriculado envia, o painel vê e dá baixa", async () => {
+    const { course } = (await call("POST", "cursos", COURSE)).json();
+    await call("PUT", `cursos/${course.id}/inscricao`, SIGNUP);
+    const settle = () => new Promise((resolve) => setImmediate(resolve));
+    const bia = await signUp(course.id, "Bia Reis", "bia@exemplo.com");
+    const caio = await signUp(course.id, "Caio Dias", "caio@exemplo.com");
+    await settle();
+    const own = async () => (await student("GET", "", undefined, bia)).json().courses[0];
+    const { id, receiptAt } = await own();
+    assert.equal(receiptAt, null);
+    const send = (cookie, { name = "pix.pdf", content = "%PDF-1.7 comprovante", origin = `https://${HOST}`, to = id } = {}) =>
+      app.inject({ method: "PUT", url: `/api/aluno/matriculas/${to}/comprovante?nome=${encodeURIComponent(name)}`, headers: { host: HOST, origin, "content-type": "application/octet-stream", ...cookie }, payload: Buffer.from(content) });
+
+    // Only the owner, from this site, and only a PDF or an image.
+    for (const [response, status, error] of [
+      [await send({}), 401, "NAO_AUTENTICADO"],
+      [await send(caio), 404, "MATRICULA_NAO_ENCONTRADA"],
+      [await send(bia, { origin: "https://outro.com" }), 403, "ORIGEM_INVALIDA"],
+      [await send(bia, { name: "pagina.html" }), 400, "TIPO_DE_ARQUIVO"],
+      [await send(bia, { content: "<script>" }), 400, "TIPO_DE_ARQUIVO"],
+      [await send(bia, { content: "" }), 400, "ARQUIVO_VAZIO"],
+    ]) assert.deepEqual([response.statusCode, response.json().error], [status, error]);
+    assert.equal((await call("GET", `matriculas/${id}/comprovante`)).statusCode, 404);
+    assert.equal(mailer.sent.filter((message) => message.subject.startsWith("Comprovante")).length, 0);
+
+    assert.deepEqual((await send(bia)).json(), { ok: true });
+    await settle();
+    const [notice] = mailer.sent.filter((message) => message.subject.startsWith("Comprovante"));
+    assert.deepEqual([notice.to, notice.subject], ["painel@borgonove.com", `Comprovante recebido: Bia Reis em ${COURSE.name}`]);
+    assert.ok(notice.text.includes(`https://certificados.borgonove.com/admin/cursos/${course.id}`));
+    assert.equal((await own()).receiptAt, "2027-01-08");
+
+    const file = await call("GET", `matriculas/${id}/comprovante`);
+    assert.deepEqual([file.headers["content-type"], file.headers["cache-control"], file.body], ["application/pdf", "private, no-store", "%PDF-1.7 comprovante"]);
+    assert.equal((await app.inject({ url: `/api/admin/certificados/matriculas/${id}/comprovante`, headers: { host: HOST, ...bia } })).statusCode, 401);
+
+    const { participants } = (await call("PATCH", `matriculas/${id}`, { status: "enrolled" })).json();
+    const person = participants.find((item) => item.id === id);
+    assert.equal(person.status, "enrolled");
+    assert.ok(person.receipt_at);
+    assert.equal((await send(bia)).json().error, "MATRICULA_JA_CONFIRMADA");
   });
 
   test("matrícula confirmada: avisa o aluno quando ele passa a matriculado, e a falha do envio aparece no painel", async () => {

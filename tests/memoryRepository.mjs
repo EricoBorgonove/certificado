@@ -10,6 +10,7 @@ export function createMemoryCertificates() {
   const passwordTokens = new Map();
   const studentSessions = new Map();
   const twoFactors = new Map();
+  const receipts = new Map();
   let nextId = 1;
   const listed = (course) => ({ ...course, end_date: course.days.at(-1)?.date ?? null });
   const copy = (value) => (value ? { ...value } : null);
@@ -47,7 +48,7 @@ export function createMemoryCertificates() {
   };
   const student = (id) => students.find((item) => item.id === id);
   // The enrollment with the student's name and e-mail, as the SQL join returns it.
-  const joined = (item) => item && { ...item, name: student(item.student_id).name, email: student(item.student_id).email, has_password: student(item.student_id).password_hash ? 1 : 0 };
+  const joined = (item) => item && { ...item, name: student(item.student_id).name, email: student(item.student_id).email, has_password: student(item.student_id).password_hash ? 1 : 0, receipt_at: receipts.get(item.id)?.sent_at ?? null };
 
   return {
     async listCourses() {
@@ -125,6 +126,12 @@ export function createMemoryCertificates() {
       if (participants.some((item) => item.course_id === courseId && item.student_id === studentId)) return false;
       await this.insertParticipant(courseId, studentId, courses.find((item) => item.id === courseId).self_paced ? "enrolled" : "pending");
       return true;
+    },
+    async saveReceipt(id, { fileName, content }, sentAt) {
+      receipts.set(id, { file_name: fileName, content, sent_at: sentAt });
+    },
+    async findReceipt(id) {
+      return receipts.get(id) ?? null;
     },
     async setStatus(id, status) {
       participant(id).status = status;
@@ -290,7 +297,7 @@ export function createMemoryCertificates() {
         .filter((item) => item.student_id === studentId)
         .map((item) => {
           const course = courses.find(({ id }) => id === item.course_id);
-          return { ...item, course: course.name, event_date: course.event_date, end_date: listed(course).end_date, place: course.place, hours: course.hours, self_paced: course.self_paced, items: visibleOf(course.id).length, items_done: visibleOf(course.id).filter((entry) => isDone(studentId, entry)).length };
+          return { ...item, course: course.name, event_date: course.event_date, end_date: listed(course).end_date, place: course.place, hours: course.hours, self_paced: course.self_paced, price: course.price, receipt_at: receipts.get(item.id)?.sent_at ?? null, items: visibleOf(course.id).length, items_done: visibleOf(course.id).filter((entry) => isDone(studentId, entry)).length };
         });
     },
     async savePasswordToken({ tokenHash, studentId, courseId = null, newEmail = null, news = null, expiresAtMs }) {
