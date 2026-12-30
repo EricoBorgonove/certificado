@@ -68,6 +68,8 @@ uma sessão em `/admin/acesso`. Sem sessão, qualquer página de `/admin` leva a
    - **Buscar material** vincula itens de outros cursos. O conteúdo é um só: editar muda em todos; ocultar, mover e remover valem só
      no curso em que você está. Se o curso de origem for excluído, o material continua nos outros.
    - **Ver**, nos textos, mostra a página como o aluno lê, mesmo se o item estiver oculto, e passa de um texto para outro.
+   - **Imagens nos textos**: botão Imagem, colar ou arrastar. A imagem é reduzida antes do envio e fica no banco (até 5 MB). O endereço
+     dela é aleatório e não pede login: quem o recebe consegue abrir a imagem. Clicar nela permite mudar a descrição ou remover.
    - Os textos usam o mesmo editor do blog, só em português, e são salvos como Markdown.
    - Na primeira vez, o texto e os materiais da versão anterior vão para uma seção chamada "Conteúdo".
    - **Cursos prontos**: os de `server/courses` são criados uma vez, quando a aplicação inicia, como curso livre e com as inscrições
