@@ -103,10 +103,10 @@ export default function CursoMaterial() {
   return (
     <PageTemplate width="wide" eyebrow={content.course} title={item.title} actions={back}>
       <Toast notice={notice} onClose={() => setNotice(null)} />
-      <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_20rem]">
-        <div className="grid gap-6">
-          {/* Written only in Portuguese. The key keeps the player of one video out of the next. */}
-          <Panel key={item.id} as="article" lang="pt-BR">
+      <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-[minmax(0,1fr)_20rem]">
+        <div className="grid grid-cols-1 gap-6">
+          {/* grid-cols-1: a long line of code scrolls in its box instead of widening the page on a phone. Written only in Portuguese. The key keeps the player of one video out of the next. */}
+          <Panel key={item.id} as="article" lang="pt-BR" className="grid-cols-1">
             <ItemBody item={item} />
             {item.description && <p className="whitespace-pre-line break-words">{item.description}</p>}
           </Panel>
