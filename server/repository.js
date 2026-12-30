@@ -734,7 +734,7 @@ export function createCertificateRepository(pool) {
     async listStudentCourses(studentId) {
       return rows(
         `SELECT p.id, p.course_id, p.status, p.code, p.issued_at, p.revoked_at, c.name AS course, c.event_date, ${END_DATE}, c.place, c.hours,
-          c.self_paced,
+          c.self_paced, c.price,
           (SELECT COUNT(*) FROM ${VISIBLE_MATERIALS} WHERE m.course_id = c.id) AS items,
           (SELECT COUNT(*) FROM ${VISIBLE_MATERIALS} JOIN cert_progress d ON d.material_id = m.id AND d.student_id = p.student_id WHERE m.course_id = c.id) AS items_done
         FROM cert_participants p JOIN cert_courses c ON c.id = p.course_id

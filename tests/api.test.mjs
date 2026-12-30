@@ -843,6 +843,13 @@ describe("API", () => {
     assert.equal(received().length, 1);
     for (const text of ["Data: 8 de janeiro de 2027, das 8h às 17h", "Valor: R$ 250", "WhatsApp (92) 98255-3114", "https://wa.me/5592982553114?text="]) assert.ok(received()[0].text.includes(text), text);
 
+    // The area shows the price only to who still has to pay.
+    const area = async () => (await student("GET", "", undefined, bia)).json().courses[0];
+    assert.equal((await area()).price, "R$ 250");
+    const [person] = (await call("GET", `cursos/${course.id}`)).json().participants;
+    await call("PATCH", `matriculas/${person.id}`, { status: "enrolled" });
+    assert.equal((await area()).price, undefined);
+
     await student("POST", "/inscricao", { courseId: course.id }, bia);
     const { course: free } = (await call("POST", "cursos", { self_paced: true, name: "Python livre" })).json();
     await call("PUT", `cursos/${free.id}/inscricao`, { signup_open: true });

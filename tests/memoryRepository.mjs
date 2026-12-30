@@ -290,7 +290,7 @@ export function createMemoryCertificates() {
         .filter((item) => item.student_id === studentId)
         .map((item) => {
           const course = courses.find(({ id }) => id === item.course_id);
-          return { ...item, course: course.name, event_date: course.event_date, end_date: listed(course).end_date, place: course.place, hours: course.hours, self_paced: course.self_paced, items: visibleOf(course.id).length, items_done: visibleOf(course.id).filter((entry) => isDone(studentId, entry)).length };
+          return { ...item, course: course.name, event_date: course.event_date, end_date: listed(course).end_date, place: course.place, hours: course.hours, self_paced: course.self_paced, price: course.price, items: visibleOf(course.id).length, items_done: visibleOf(course.id).filter((entry) => isDone(studentId, entry)).length };
         });
     },
     async savePasswordToken({ tokenHash, studentId, courseId = null, newEmail = null, news = null, expiresAtMs }) {

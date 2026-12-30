@@ -326,6 +326,7 @@ export async function buildCertificatesApp({
         endDate: item.end_date,
         place: item.place,
         hours: item.hours,
+        ...(item.status === "pending" && { price: item.price }),
         revoked: Boolean(item.revoked_at),
         ...(item.code &&
           !item.revoked_at && {

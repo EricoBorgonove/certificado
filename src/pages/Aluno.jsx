@@ -5,6 +5,7 @@ import { ProgressBar } from "../CourseItems";
 import EmailChange from "../EmailChange";
 import { formatHours } from "../../shared/schedule";
 import NewsSetting from "../NewsSetting";
+import PixPayment from "../PixPayment";
 import ProfileForm from "../ProfileForm";
 import { studentApi } from "../studentApi";
 import { formatDate, formatPeriod, linkedinUrl, useText, useTitle, whatsappUrl } from "../text";
@@ -70,8 +71,10 @@ function CourseCard({ item }) {
         <p className="ui-muted">
           {formatPeriod(item.date, item.endDate, language)}, {item.place}. {item.hours} {item.hours === 1 ? t.hour : t.hoursUnit}.
         </p>
-        {item.status === "pending" && <p className="mt-2">{t.pendingText} <a className="underline" href={whatsappUrl(item.course, { toPay: true })} target="_blank" rel="noreferrer">WhatsApp (92) 98255-3114</a>.</p>}
+        {item.status === "pending" && item.price && <p className="mt-2">{t.pendingPayment}</p>}
+        {item.status === "pending" && !item.price && <p className="mt-2">{t.pendingText} <a className="underline" href={whatsappUrl(item.course, { toPay: true })} target="_blank" rel="noreferrer">WhatsApp (92) 98255-3114</a>.</p>}
       </header>
+      {item.status === "pending" && item.price && <PixPayment course={item.course} price={item.price} />}
       {item.status === "pending" && (
         <section>
           <h3 className="mb-2 font-semibold">{t.days}</h3>
