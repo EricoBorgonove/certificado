@@ -168,3 +168,10 @@ CREATE TABLE IF NOT EXISTS cert_receipts (
   PRIMARY KEY (participant_id),
   CONSTRAINT fk_cert_receipts_participant FOREIGN KEY (participant_id) REFERENCES cert_participants (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- The courses of server/courses already added. The row stays when the admin deletes the course, so it does not come back.
+CREATE TABLE IF NOT EXISTS cert_ready_courses (
+  slug VARCHAR(80) NOT NULL,
+  added_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (slug)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

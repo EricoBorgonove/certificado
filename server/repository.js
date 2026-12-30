@@ -279,7 +279,7 @@ export function createCertificateRepository(pool) {
     const [[last]] = await connection.execute("SELECT COALESCE(MAX(position), 0) AS position FROM cert_materials WHERE section_id = ?", [sectionId]);
     const [{ insertId }] = await connection.execute(
       `INSERT INTO cert_materials (course_id, section_id, position, ${fields.join(", ")}) VALUES (?, ?, ?, ${fields.map(() => "?").join(", ")})`,
-      [courseId, sectionId, last.position + 1, ...Object.values(material)],
+      [courseId, sectionId, Number(last.position) + 1, ...Object.values(material)],
     );
     return Number(insertId);
   }
@@ -362,6 +362,27 @@ export function createCertificateRepository(pool) {
         );
         await saveDays(connection, insertId, days);
         return Number(insertId);
+      });
+    },
+
+    /**
+     * A course written in server/courses, with its sections and texts and the sign-up closed. Only once
+     * for each slug, all of it or nothing: false when it was added before, even if deleted since.
+     */
+    async insertReadyCourse(slug, course, sections) {
+      const fields = [...COURSE_FIELDS, "self_paced"];
+      return transaction(async (connection) => {
+        const [{ affectedRows }] = await connection.execute("INSERT IGNORE INTO cert_ready_courses (slug) VALUES (?)", [slug]);
+        if (affectedRows === 0) return false;
+        const [{ insertId: courseId }] = await connection.execute(
+          `INSERT INTO cert_courses (${fields.join(", ")}) VALUES (${fields.map(() => "?").join(", ")})`,
+          fields.map((field) => course[field]),
+        );
+        for (const [index, { title, texts }] of sections.entries()) {
+          const [{ insertId: id }] = await connection.execute("INSERT INTO cert_sections (course_id, title, position) VALUES (?, ?, ?)", [courseId, title, index + 1]);
+          for (const text of texts) await insertMaterial(connection, { id, course_id: courseId }, text);
+        }
+        return true;
       });
     },
 
@@ -523,7 +544,7 @@ export function createCertificateRepository(pool) {
 
     async insertSection(courseId, title) {
       const [last] = await rows("SELECT COALESCE(MAX(position), 0) AS position FROM cert_sections WHERE course_id = ?", [courseId]);
-      await rows("INSERT INTO cert_sections (course_id, title, position) VALUES (?, ?, ?)", [courseId, title, last.position + 1]);
+      await rows("INSERT INTO cert_sections (course_id, title, position) VALUES (?, ?, ?)", [courseId, title, Number(last.position) + 1]);
     },
 
     async updateSection(id, { title, hidden }) {
@@ -611,7 +632,7 @@ export function createCertificateRepository(pool) {
     /** To the end of another section of the same course. */
     async moveToSection(id, sectionId) {
       const [last] = await rows("SELECT COALESCE(MAX(position), 0) AS position FROM cert_materials WHERE section_id = ?", [sectionId]);
-      await rows("UPDATE cert_materials SET section_id = ?, position = ? WHERE id = ?", [sectionId, last.position + 1, id]);
+      await rows("UPDATE cert_materials SET section_id = ?, position = ? WHERE id = ?", [sectionId, Number(last.position) + 1, id]);
     },
 
     async orderMaterials(ids) {
