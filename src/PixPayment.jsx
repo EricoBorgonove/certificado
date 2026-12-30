@@ -32,7 +32,7 @@ export default function PixPayment({ course, price }) {
     }
   }
 
-  const facts = [[t.price, price], [t.pix.receiver, PIX.receiver], [t.pix.key, PIX.key]];
+  const facts = [[t.price, price], [t.pix.receiver, PIX.receiver], [t.pix.key, PIX.key], [t.pix.bank, PIX.bank]];
   return (
     <section>
       <Toast notice={notice} onClose={() => setNotice(null)} />
