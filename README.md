@@ -85,6 +85,8 @@ uma sessão em `/admin/acesso`. Sem sessão, qualquer página de `/admin` leva a
   nova senha. A atual vale até a troca. O aluno também pede sozinho, em `/entrar`, **Primeiro acesso ou esqueci a senha**.
 - **Senha do aluno**: pelo menos 10 caracteres, com letras e números, e difícil de adivinhar. São recusadas as que só juntam o nome, o e-mail, o CPF
   ou o telefone do aluno com datas, sequências e palavras comuns. Vale para senhas novas; as antigas seguem até a troca. As regras ficam em `shared/password.js`.
+  Também são recusadas as que já vazaram, segundo o Pwned Passwords: sai do servidor só o começo de um código (hash) gerado da senha. Se o serviço não responder em
+  3 segundos, a senha segue sem essa verificação, e o erro fica no log.
 - **Duas etapas do aluno**: opcional, em **Segurança**, na área do aluno. Com ela, o login pede o código do aplicativo autenticador ou um dos
   8 códigos de recuperação, também depois de trocar a senha por e-mail. Se o aluno perder o celular e os códigos, desative no cadastro
   dele, em **Alunos**. Trocar o e-mail do aluno pelo painel também desativa.

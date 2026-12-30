@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { beforeEach, describe, test } from "node:test";
 import bcrypt from "bcryptjs";
 import { buildCertificatesApp } from "../server/app.js";
 import { hashToken } from "../server/auth.js";
+import { createLeakChecker } from "../server/leakedPassword.js";
 import { isValidCpf, normalizeProfile } from "../server/profile.js";
 import { CODE_PATTERN, createCode, longDate, longPeriod, normalizeCode, normalizeCourse, parseStudentLine } from "../server/rules.js";
 import { createTurnstileVerifier } from "../server/turnstile.js";
@@ -94,6 +96,39 @@ describe("regras", () => {
     const statements = schemaStatements();
     assert.equal(statements.length, 13);
     for (const statement of statements) assert.match(statement, /^CREATE TABLE IF NOT EXISTS cert_/);
+  });
+});
+
+describe("senhas vazadas", () => {
+  const PASSWORD_HASH = createHash("sha1").update("tapioca-lua-42").digest("hex").toUpperCase();
+  function checker(answer) {
+    const urls = [];
+    const errors = [];
+    const isLeaked = createLeakChecker({
+      logError: (error) => errors.push(error.message),
+      fetchImpl: async (url) => {
+        urls.push(url);
+        return answer();
+      },
+    });
+    return { isLeaked, urls, errors };
+  }
+
+  test("consulta só o começo do hash e ignora as linhas de preenchimento", async () => {
+    const other = `${"0".repeat(35)}:7`;
+    const leaked = checker(() => new Response(`${other}\r\n${PASSWORD_HASH.slice(5)}:29`));
+    assert.equal(await leaked.isLeaked("tapioca-lua-42"), true);
+    assert.deepEqual(leaked.urls, [`https://api.pwnedpasswords.com/range/${PASSWORD_HASH.slice(0, 5)}`]);
+    assert.equal(await leaked.isLeaked("outra-senha-boa-7"), false);
+    assert.equal(await checker(() => new Response(`${other}\r\n${PASSWORD_HASH.slice(5)}:0`)).isLeaked("tapioca-lua-42"), false);
+  });
+
+  test("se o serviço falhar, a senha segue e o erro fica no log", async () => {
+    for (const answer of [() => Promise.reject(new Error("sem rede")), () => new Response("", { status: 503 })]) {
+      const { isLeaked, errors } = checker(answer);
+      assert.equal(await isLeaked("tapioca-lua-42"), false);
+      assert.equal(errors.length, 1);
+    }
   });
 });
 
@@ -198,6 +233,11 @@ describe("API", () => {
       repository: createMemoryCertificates(),
       logger: false,
       now: () => clock,
+      // The tests never reach Pwned Passwords.
+      fetchImpl: async (url) => {
+        const known = createHash("sha1").update("vazada-tapioca-7").digest("hex").toUpperCase();
+        return new Response(url.endsWith(known.slice(0, 5)) ? `${known.slice(5)}:29` : "");
+      },
       lookupLimit: { limit: 10, windowMs: 60_000 },
       admin: { loginFailureDelayMs: 0 },
     });
@@ -404,6 +444,8 @@ describe("API", () => {
     assert.equal(await refused("tapioca-7"), "SENHA_CURTA");
     for (const password of ["12345678909", "tapioca-com-queijo"]) assert.equal(await refused(password), "SENHA_SEM_MISTURA");
     for (const password of ["Senha12345", "aaaaaaaaa1", "Borgonove@2027", "qwerty123456", "Ana.Souza.99", "ana15031998"]) assert.equal(await refused(password), "SENHA_FRACA", password);
+    assert.equal(await refused("vazada-tapioca-7"), "SENHA_VAZADA");
+    assert.equal((await student("POST", "/senha", { code: "AAAA-AAAA", password: "vazada-tapioca-7" })).json().error, "CODIGO_INVALIDO");
     assert.equal((await student("POST", "/senha", { code, password: "tapioca-da-ana-7" })).json().ok, true);
   });
 
