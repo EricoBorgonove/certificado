@@ -145,22 +145,45 @@ ${lines.length > 0 ? `<p style="margin:0 0 24px">${lines.map(([label, value]) =>
   };
 }
 
-/** Tells the admin that someone entered a course alone. Replying writes to the student. */
-export function buildSignupNotice({ course, student, url, from, notifyTo }) {
-  const status = course.self_paced ? "Matriculado, com acesso na hora (curso livre)" : "Pré-matriculado, aguardando pagamento";
-  const lines = [["Curso", course.name], ["Aluno", student.name], ["E-mail", student.email], ["Telefone", student.phone || "ainda não informado"], ["Situação", status]];
+/** A notice to the admin about a student, with the link of the course. Replying writes to the student. */
+function buildAdminNotice({ title, subject, lines, student, url, from, notifyTo }) {
   return {
     from: { name: "Borgonove Tech", address: from },
     to: notifyTo,
     replyTo: { name: student.name, address: student.email },
-    subject: `Nova inscrição: ${student.name} em ${course.name}`,
-    text: `Nova inscrição\n\n${lines.map(([label, value]) => `${label}: ${value}`).join("\n")}\n\n${url}\n\nBorgonove Tech\n`,
-    html: layout(`<p style="margin:0 0 16px;font-size:20px;font-weight:bold">Nova inscrição</p>
+    subject,
+    text: `${title}\n\n${lines.map(([label, value]) => `${label}: ${value}`).join("\n")}\n\n${url}\n\nBorgonove Tech\n`,
+    html: layout(`<p style="margin:0 0 16px;font-size:20px;font-weight:bold">${escapeHtml(title)}</p>
 <p style="margin:0 0 24px">${lines.map(([label, value]) => `<strong>${label}:</strong> ${escapeHtml(value)}`).join("<br>")}</p>
 <p style="margin:0 0 24px"><a href="${escapeHtml(url)}" style="display:inline-block;padding:12px 24px;background:#0f172a;color:#ffffff;border-radius:8px;text-decoration:none;font-weight:bold">Abrir o curso no painel</a></p>
 <p style="margin:0;color:#475569;font-size:14px">Borgonove Tech</p>`),
     envelope: { from, to: notifyTo },
   };
+}
+
+const studentLines = (course, student) => [["Curso", course], ["Aluno", student.name], ["E-mail", student.email], ["Telefone", student.phone || "ainda não informado"]];
+
+/** Tells the admin that someone entered a course alone. */
+export function buildSignupNotice({ course, student, ...message }) {
+  const status = course.self_paced ? "Matriculado, com acesso na hora (curso livre)" : "Pré-matriculado, aguardando pagamento";
+  return buildAdminNotice({
+    title: "Nova inscrição",
+    subject: `Nova inscrição: ${student.name} em ${course.name}`,
+    lines: [...studentLines(course.name, student), ["Situação", status]],
+    student,
+    ...message,
+  });
+}
+
+/** Tells the admin that a student sent the payment receipt, still to be checked. */
+export function buildReceiptNotice({ course, price, student, ...message }) {
+  return buildAdminNotice({
+    title: "Comprovante de pagamento recebido",
+    subject: `Comprovante recebido: ${student.name} em ${course}`,
+    lines: [...studentLines(course, student), ...(price ? [["Valor do curso", price]] : []), ["O que fazer", "confira o pagamento na sua conta e, em Alunos do curso, clique em Dar baixa"]],
+    student,
+    ...message,
+  });
 }
 
 /** The message that delivers a certificate: the link, and the PDF attached. */

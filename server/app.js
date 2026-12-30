@@ -6,18 +6,20 @@ import fastifyStatic from "@fastify/static";
 import { unavailableRepository } from "./db.js";
 import { nowAt } from "./time.js";
 import { createRateLimiter } from "./rateLimit.js";
+import { normalizeReceipt, sendReceipt } from "./receipts.js";
 import { fail, registerAdminAuth } from "./adminAuth.js";
 import { isAllowedOrigin, securityHeaders } from "./security.js";
 import { renderCertificate } from "./pdf.js";
 import { createStudentSessions, registerStudentPassword } from "./studentAuth.js";
 import { COURSE_TEXT_MAX, MATERIAL_MAX_BYTES } from "../shared/materials.js";
+import { RECEIPT_MAX_BYTES } from "../shared/receipt.js";
 import { isCourseName } from "../shared/course.js";
 import { formatHours, hasTimes } from "../shared/schedule.js";
 import { isProfileComplete, PROFILE_FIELDS } from "../shared/profile.js";
 import { registerStudentTwoFactor } from "./studentTwoFactor.js";
 import { createTurnstileVerifier } from "./turnstile.js";
 import { checkSecondFactor } from "./twoFactor.js";
-import { buildApprovalEmail, buildCertificateEmail, buildEnrollmentEmail, buildPreEnrollmentEmail, buildSignupNotice, escapeHtml } from "./email.js";
+import { buildApprovalEmail, buildCertificateEmail, buildEnrollmentEmail, buildPreEnrollmentEmail, buildReceiptNotice, buildSignupNotice, escapeHtml } from "./email.js";
 import { moveId, normalizeDescription, normalizeFile, normalizeLink, normalizeText, normalizeTitle, sendMaterial } from "./materials.js";
 import { normalizeProfile } from "./profile.js";
 import { CertificateError, createCode, isValidDate, longPeriod, normalizeCode, normalizeCourse, normalizeEmail, normalizeName, normalizeNews, normalizeSignup, normalizeStatus, parseId, parseSignature, parseStudentLine, shiftDays, toAnswer } from "./rules.js";
@@ -211,6 +213,11 @@ export async function buildCertificatesApp({
     await mailer.sendMail(buildSignupNotice({ course, student, url: `${publicUrl}/admin/cursos/${course.id}`, ...mail }));
   }
 
+  async function notifyReceipt(item, student) {
+    if (!mailer || !mail.notifyTo) return;
+    await mailer.sendMail(buildReceiptNotice({ course: item.course, price: item.price, student, url: `${publicUrl}/admin/cursos/${item.course_id}`, ...mail }));
+  }
+
   async function notifyPreEnrollment(course, studentId) {
     if (!mailer) return;
     const [{ name, email }, days] = await Promise.all([repository.findStudent(studentId), repository.listCourseDays(course.id)]);
@@ -326,7 +333,7 @@ export async function buildCertificatesApp({
         endDate: item.end_date,
         place: item.place,
         hours: item.hours,
-        ...(item.status === "pending" && { price: item.price }),
+        ...(item.status === "pending" && { price: item.price, receiptAt: item.receipt_at?.slice(0, 10) ?? null }),
         revoked: Boolean(item.revoked_at),
         ...(item.code &&
           !item.revoked_at && {
@@ -453,6 +460,32 @@ export async function buildCertificatesApp({
       if (!course) throw new CertificateError("INSCRICAO_FECHADA", 409);
       await enter(course, current.id);
       return { ok: true };
+    });
+
+    const receiptsByStudent = createRateLimiter({ limit: 10, windowMs: 60 * 60 * 1000, now });
+    await scope.register(async (upload) => {
+      /** The payment receipt of who is pre-enrolled. The body is the file itself. */
+      upload.addContentTypeParser("application/octet-stream", { parseAs: "buffer" }, async (request, body) => body);
+      upload.decorateRequest("enrollment", null);
+      // Checked before the body: only who has to pay makes the server receive a file.
+      const beforeUpload = async (request, reply) => {
+        if (!isAllowedOrigin(request.headers, { allowedOrigins })) return fail(reply, 403, "ORIGEM_INVALIDA");
+        const current = await students.read(request);
+        if (!current) return fail(reply, 401, "NAO_AUTENTICADO");
+        const id = parseId(request.params.id);
+        const item = (await repository.listStudentCourses(current.id)).find((course) => course.id === id);
+        if (!item) return fail(reply, 404, "MATRICULA_NAO_ENCONTRADA");
+        if (item.status !== "pending") return fail(reply, 409, "MATRICULA_JA_CONFIRMADA");
+        if (!receiptsByStudent.hit(String(current.id))) return fail(reply, 429, "MUITAS_TENTATIVAS");
+        request.enrollment = { item, student: current };
+      };
+      upload.put("/api/aluno/matriculas/:id/comprovante", { bodyLimit: RECEIPT_MAX_BYTES, onRequest: beforeUpload }, async (request) => {
+        const { item, student: sender } = request.enrollment;
+        await repository.saveReceipt(item.id, normalizeReceipt(request.query.nome, request.body), dbNow());
+        // Not awaited: the receipt is saved, and shows in the panel, whatever happens to the notice.
+        notifyReceipt(item, sender).catch((error) => logError(app, error, "Falha ao avisar o comprovante"));
+        return { ok: true };
+      });
     });
 
     const protectedRoutes = async (routes) => {
@@ -934,6 +967,12 @@ export async function buildCertificatesApp({
         // The status is saved either way; the panel says whether the notice went out.
         const notice = confirmed ? await notifyEnrollment(request, participant) : null;
         return { ...(await details(participant.course_id)), notice };
+      });
+
+      routes.get("/matriculas/:id/comprovante", async (request, reply) => {
+        const receipt = await repository.findReceipt((await participantOf(request)).id);
+        if (!receipt) throw new CertificateError("COMPROVANTE_NAO_ENCONTRADO", 404);
+        return sendReceipt(reply, receipt);
       });
 
       routes.delete("/matriculas/:id", async (request) => {
