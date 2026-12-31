@@ -628,6 +628,16 @@ export function createCertificateRepository(pool) {
       return transaction((connection) => insertMaterial(connection, section, { title, text }));
     },
 
+    // --- Images inside the texts
+    async insertImage({ id, type, content }) {
+      await rows("INSERT INTO cert_images (id, type, content) VALUES (?, ?, ?)", [id, type, content]);
+    },
+
+    async findImage(id) {
+      const [image] = await rows("SELECT type, content FROM cert_images WHERE id = ?", [id]);
+      return image ?? null;
+    },
+
     async insertLink(section, { title, url, description }) {
       return transaction((connection) => insertMaterial(connection, section, { title, url, description }));
     },

@@ -29,6 +29,7 @@ const ERRORS = {
   SEM_MATRICULADOS: "Não há alunos matriculados para a chamada.",
   LINK_INVALIDO: "Confira o endereço do link.",
   TIPO_DE_ARQUIVO: "Este tipo de arquivo não é aceito.",
+  IMAGEM_INVALIDA: "Este arquivo não é uma imagem PNG, JPG, WebP ou GIF.",
   ARQUIVO_VAZIO: "O arquivo está vazio.",
   ARQUIVO_GRANDE: "O arquivo passou do limite de tamanho.",
   MATERIAL_NAO_ENCONTRADO: "Este material já foi removido. Recarregue a página.",
