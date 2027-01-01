@@ -59,6 +59,9 @@ uma sessão em `/admin/acesso`. Sem sessão, qualquer página de `/admin` leva a
 3. **Situação** da matrícula: Pré-matriculado (ainda não pagou), Matriculado, Finalizado ou Cancelado.
 4. **Dias e chamada**: cada curso tem um ou mais dias, com data e horário. A chamada é uma por dia, com os matriculados e
    finalizados, e a frequência sai dela. Um dia com chamada só sai do curso depois que ela é apagada.
+   - **Nova data**: ao salvar uma mudança de data ou de horário, em **Dados do curso**, o painel mostra o que mudou e pergunta se
+     você quer avisar por e-mail os pré-matriculados e matriculados. Nada sai sem o seu clique. A opção vale até você sair da
+     página, e não aparece se o último dia do curso já passou.
 5. **Conteúdo do curso** (`/admin/cursos/1/conteudo`): seções, como "Aula 1", com quantos vídeos, textos, arquivos (até 25 MB) e links você
    quiser. As setas mudam a ordem, **Editar** troca o item de seção, e **Ocultar** guarda uma seção ou um item até ficar pronto.
    O aluno matriculado ou finalizado vê a mesma organização em `/aluno/cursos/1`; o pré-matriculado e o cancelado não veem.
