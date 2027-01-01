@@ -91,6 +91,14 @@ function normalizeDays(input) {
   return days.sort((a, b) => a.date.localeCompare(b.date));
 }
 
+/** The class days before a change. Those of an older course may have no times. */
+export function parsePreviousDays(input) {
+  const days = (Array.isArray(input) ? input : []).map((day) => ({ date: String(day?.date ?? ""), start: day?.start || null, end: day?.end || null }));
+  const isTime = (time) => time === null || TIME_PATTERN.test(time);
+  if (days.length === 0 || days.length > MAX_DAYS || !days.every((day) => isValidDate(day.date) && isTime(day.start) && isTime(day.end))) throw new CertificateError("DATA_INVALIDA", 400, "previous");
+  return days;
+}
+
 /** The class days of a cloned course: the same times and intervals, from another first date. */
 export function shiftDays(days, firstDate) {
   if (!isValidDate(String(firstDate ?? ""))) throw new CertificateError("DATA_INVALIDA", 400, "date");
@@ -212,6 +220,13 @@ const MONTHS = [
 export function longDate(isoDate) {
   const [year, month, day] = isoDate.split("-").map(Number);
   return `${day === 1 ? "1º" : day} de ${MONTHS[month - 1]} de ${year}`;
+}
+
+const WEEKDAYS = ["domingo", "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado"];
+
+/** "sábado, 9 de janeiro de 2027" */
+export function weekdayDate(isoDate) {
+  return `${WEEKDAYS[new Date(`${isoDate}T00:00:00Z`).getUTCDay()]}, ${longDate(isoDate)}`;
 }
 
 /** "8 a 10 de janeiro de 2027"; a single day as in longDate. */

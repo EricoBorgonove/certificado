@@ -15,17 +15,17 @@ import { COURSE_TEXT_MAX, MATERIAL_MAX_BYTES } from "../shared/materials.js";
 import { RECEIPT_MAX_BYTES } from "../shared/receipt.js";
 import { IMAGE_MAX_BYTES } from "../shared/images.js";
 import { isCourseName } from "../shared/course.js";
-import { formatHours, hasTimes } from "../shared/schedule.js";
+import { formatHours, hasTimes, scheduleChange } from "../shared/schedule.js";
 import { isProfileComplete, PROFILE_FIELDS } from "../shared/profile.js";
 import { registerStudentTwoFactor } from "./studentTwoFactor.js";
 import { createLeakChecker } from "./leakedPassword.js";
 import { createTurnstileVerifier } from "./turnstile.js";
 import { checkSecondFactor } from "./twoFactor.js";
-import { buildApprovalEmail, buildCertificateEmail, buildEnrollmentEmail, buildPreEnrollmentEmail, buildReceiptNotice, buildSignupNotice, escapeHtml } from "./email.js";
+import { buildApprovalEmail, buildCertificateEmail, buildEnrollmentEmail, buildPreEnrollmentEmail, buildReceiptNotice, buildScheduleEmail, buildSignupNotice, escapeHtml } from "./email.js";
 import { isImageId, normalizeImage } from "./images.js";
 import { moveId, normalizeDescription, normalizeFile, normalizeLink, normalizeText, normalizeTitle, sendMaterial } from "./materials.js";
 import { normalizeProfile } from "./profile.js";
-import { CertificateError, createCode, isValidDate, longPeriod, normalizeCode, normalizeCourse, normalizeEmail, normalizeName, normalizeNews, normalizeSignup, normalizeStatus, parseId, parseSignature, parseStudentLine, shiftDays, toAnswer } from "./rules.js";
+import { CertificateError, createCode, isValidDate, longPeriod, normalizeCode, normalizeCourse, normalizeEmail, normalizeName, normalizeNews, normalizeSignup, normalizeStatus, parseId, parsePreviousDays, parseSignature, parseStudentLine, shiftDays, toAnswer } from "./rules.js";
 
 const MAX_NAMES = 300;
 // Who is in the roll call and can open the content.
@@ -572,8 +572,7 @@ export async function buildCertificatesApp({
       /** Tells the student about the enrollment: "sent", "failed", or null when there is nothing to send. */
       async function notifyEnrollment(request, { course_id: courseId, name, email }) {
         const course = await repository.findCourse(courseId);
-        const over = !course.self_paced && course.end_date < dbNow().slice(0, 10);
-        if (!mailer || !email || over) return null;
+        if (!mailer || !email || isOver(course)) return null;
         try {
           const days = await repository.listCourseDays(courseId);
           await mailer.sendMail(buildEnrollmentEmail({ course, days, name, email, url: `${publicUrl}/entrar`, ...mail }));
@@ -583,6 +582,7 @@ export async function buildCertificatesApp({
           return "failed";
         }
       }
+      const isOver = (course) => !course.self_paced && course.end_date < dbNow().slice(0, 10);
       async function details(id) {
         const { signature, ...course } = await repository.findCourse(id);
         const materials = await repository.listMaterials(id);
@@ -592,6 +592,7 @@ export async function buildCertificatesApp({
           course: { ...course, has_signature: Boolean(signature) },
           // The sign-up closes and the course leaves the home page of the site.
           started: !course.self_paced && course.event_date < dbNow().slice(0, 10),
+          over: isOver(course),
           participants: (await repository.listParticipants(id)).map((person) => ({ ...person, items_done: done.get(person.student_id) ?? 0 })),
           days: await repository.listCourseDays(id),
           classes: classesFrom(await repository.listAttendance(id)),
@@ -1022,6 +1023,27 @@ export async function buildCertificatesApp({
         });
         await repository.setEmailed(participant.id, dbNow());
         return details(participant.course_id);
+      });
+
+      /** Tells one student that the class days changed. The days were already saved; `previous` has the ones from before. */
+      routes.post("/matriculas/:id/nova-data", async (request) => {
+        const previous = parsePreviousDays(request.body?.previous);
+        const { course_id: courseId, name, email, status } = await participantOf(request);
+        const course = await repository.findCourse(courseId);
+        if (course.self_paced) throw new CertificateError("CURSO_LIVRE", 409);
+        if (isOver(course)) throw new CertificateError("CURSO_ENCERRADO", 409);
+        if (status !== "pending" && status !== "enrolled") throw new CertificateError("FORA_DO_CURSO", 409);
+        if (!email) throw new CertificateError("SEM_EMAIL", 409);
+        const change = scheduleChange(previous, await repository.listCourseDays(courseId));
+        if (!change) throw new CertificateError("DATA_SEM_MUDANCA", 409);
+        if (!mailer) throw new CertificateError("EMAIL_DESLIGADO", 503);
+        try {
+          await mailer.sendMail(buildScheduleEmail({ course, change, name, email, url: `${publicUrl}/entrar`, ...mail }));
+        } catch (error) {
+          logError(request, error, "Falha ao avisar da nova data");
+          throw new CertificateError("ERRO_ENVIO", 502);
+        }
+        return { ok: true };
       });
 
       /** Sends the sample certificate, to check the message before the class gets it. */

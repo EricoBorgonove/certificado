@@ -1,6 +1,6 @@
 import { formatHours, hasTimes } from "../shared/schedule.js";
 import { WHATSAPP, whatsappUrl } from "../shared/whatsapp.js";
-import { longDate, longPeriod } from "./rules.js";
+import { longDate, longPeriod, weekdayDate } from "./rules.js";
 
 export const escapeHtml = (text) =>
   String(text).replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
@@ -93,6 +93,12 @@ export function buildApprovalEmail({ name, email, url, from, replyTo }) {
 function courseLines(course, days) {
   return [
     ...days.map((day) => ["Data", [longDate(day.date), formatHours(day)].filter(Boolean).join(", ")]),
+    ...placeLines(course, days),
+  ].filter(([, value]) => value);
+}
+
+function placeLines(course, days) {
+  return [
     [hasTimes(days) ? "Sobre o horário" : "Horário", course.schedule],
     ["Local", course.address],
     ["O que levar", course.signup_note],
@@ -140,6 +146,49 @@ export function buildEnrollmentEmail({ course, days, name, email, url, from, rep
 <p style="margin:0 0 24px">${escapeHtml(intro)}</p>
 ${lines.length > 0 ? `<p style="margin:0 0 24px">${lines.map(([label, value]) => `<strong>${label}:</strong> ${escapeHtml(value)}`).join("<br>")}</p>\n` : ""}<p style="margin:0 0 24px"><a href="${escapeHtml(url)}" style="display:inline-block;padding:12px 24px;background:#0f172a;color:#ffffff;border-radius:8px;text-decoration:none;font-weight:bold">Abrir a área do aluno</a></p>
 <p style="margin:0 0 16px">${escapeHtml(help)}</p>
+<p style="margin:0;color:#475569;font-size:14px">Borgonove Tech</p>`),
+    envelope: { from, to: email },
+  };
+}
+
+const CHANGE_MARKS = { date: " (nova data)", time: " (novo horário)" };
+
+/** Tells the student that the class days changed; `change` comes from scheduleChange(). */
+export function buildScheduleEmail({ course, change, name, email, url, from, replyTo }) {
+  const { kind, old, days } = change;
+  const several = days.length > 1;
+  const hello = `Olá, ${name.split(" ")[0]}!`;
+  const subject = kind === "time" ? "Novo horário" : several ? "Novas datas" : "Nova data";
+  const intro = kind === "time" ? `O horário do seu curso mudou: ${course.name}.` : several ? `As datas do seu curso mudaram: ${course.name}.` : `A data do seu curso mudou: ${course.name}.`;
+  const when = (day) => [weekdayDate(day.date), formatHours(day)].filter(Boolean).join(", ");
+  // With one day there is nothing to tell apart.
+  const blocks = [
+    ["Como ficou", days.map((day) => when(day) + (several && day.changed ? CHANGE_MARKS[day.changed] : ""))],
+    ["Não vale mais", old.map(when)],
+  ].filter(([, items]) => items.length > 0);
+  const lines = placeLines(course, days);
+  const next = `Sua inscrição continua valendo, e você não precisa fazer nada. Se não puder participar, fale com a gente no WhatsApp ${WHATSAPP}.`;
+  const chat = whatsappUrl(course.name);
+  const help = "As datas também estão na área do aluno:";
+  return {
+    from: { name: "Borgonove Tech", address: from },
+    to: email,
+    replyTo,
+    subject: `${subject}: ${course.name}`,
+    text: `${[
+      hello,
+      intro,
+      ...blocks.map(([title, items]) => `${title}:\n${items.join("\n")}`),
+      lines.map(([label, value]) => `${label}: ${value}`).join("\n"),
+      next,
+      chat,
+      `${help} ${url}`,
+    ].filter(Boolean).join("\n\n")}\n\nBorgonove Tech\n`,
+    html: layout(`<p style="margin:0 0 16px">${escapeHtml(hello)}</p>
+<p style="margin:0 0 24px">${escapeHtml(intro)}</p>
+${blocks.map(([title, items], index) => `<p style="margin:0 0 24px${index === 0 ? ";font-size:18px" : ";color:#475569"}"><strong>${title}:</strong><br>${items.map(escapeHtml).join("<br>")}</p>\n`).join("")}${lines.length > 0 ? `<p style="margin:0 0 24px">${lines.map(([label, value]) => `<strong>${label}:</strong> ${escapeHtml(value)}`).join("<br>")}</p>\n` : ""}<p style="margin:0 0 24px">${escapeHtml(next)}</p>
+<p style="margin:0 0 24px"><a href="${escapeHtml(chat)}" style="display:inline-block;padding:12px 24px;background:#0f172a;color:#ffffff;border-radius:8px;text-decoration:none;font-weight:bold">Falar no WhatsApp</a></p>
+<p style="margin:0 0 16px">${help} <a href="${escapeHtml(url)}" style="color:#0f172a">${escapeHtml(url.replace(/^https?:\/\//, ""))}</a></p>
 <p style="margin:0;color:#475569;font-size:14px">Borgonove Tech</p>`),
     envelope: { from, to: email },
   };

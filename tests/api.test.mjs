@@ -11,6 +11,7 @@ import { createTurnstileVerifier } from "../server/turnstile.js";
 import { schemaStatements } from "../server/repository.js";
 import { stepAt, toBase32, totpAt } from "../server/twoFactor.js";
 import { passwordError } from "../shared/password.js";
+import { scheduleChange } from "../shared/schedule.js";
 import { youtubeEmbedUrl } from "../shared/video.js";
 import { createMemoryAuth, createMemoryCertificates } from "./memoryRepository.mjs";
 
@@ -970,6 +971,55 @@ describe("API", () => {
     await change(participants[0], "canceled");
     assert.equal((await change(participants[0], "enrolled")).notice, null);
     assert.equal(mailer.sent.length, 1);
+  });
+
+  test("nova data: avisa pré-matriculados e matriculados, no curso de um dia e no de vários", async () => {
+    const names = ["Ana Souza; ana@exemplo.com", "Bia Reis; bia@exemplo.com", "Caio Dias"];
+    const { course, participants: [ana, bia, caio] } = await courseWith(names);
+    await call("PUT", `cursos/${course.id}/inscricao`, { ...SIGNUP, signup_note: "Notebook" });
+    const save = async (days) => assert.equal((await call("PUT", `cursos/${course.id}`, { ...COURSE, days })).statusCode, 200);
+    const tell = async (person, previous) => (await call("POST", `matriculas/${person.id}/nova-data`, { previous })).json();
+
+    assert.equal((await tell(ana, COURSE.days)).error, "DATA_SEM_MUDANCA");
+    const saturday = { date: "2027-01-09", start: "08:00", end: "17:00" };
+    await save([saturday]);
+    // Saving sends nothing: it is up to the admin.
+    assert.equal(mailer.sent.length, 0);
+    assert.deepEqual(await tell(ana, COURSE.days), { ok: true });
+    const [single] = mailer.sent;
+    assert.deepEqual([single.to, single.subject], ["ana@exemplo.com", `Nova data: ${COURSE.name}`]);
+    for (const text of ["Como ficou:\nsábado, 9 de janeiro de 2027, das 8h às 17h\n", "Não vale mais:\nsexta-feira, 8 de janeiro de 2027, das 8h às 17h\n", "Local: Rua Um, 10"]) assert.ok(single.text.includes(text), text);
+
+    const before = [saturday, { ...saturday, date: "2027-01-16" }, { ...saturday, date: "2027-01-23" }];
+    await save([saturday, { ...saturday, date: "2027-01-16", start: "09:00" }, { ...saturday, date: "2027-01-30" }]);
+    await call("PATCH", `matriculas/${bia.id}`, { status: "pending" });
+    assert.deepEqual(await tell(bia, before), { ok: true });
+    const several = mailer.sent.at(-1);
+    assert.equal(several.subject, `Novas datas: ${COURSE.name}`);
+    assert.ok(several.text.includes("Como ficou:\nsábado, 9 de janeiro de 2027, das 8h às 17h\nsábado, 16 de janeiro de 2027, das 9h às 17h (novo horário)\nsábado, 30 de janeiro de 2027, das 8h às 17h (nova data)\n"));
+    assert.ok(several.text.includes("Não vale mais:\nsábado, 16 de janeiro de 2027, das 8h às 17h\nsábado, 23 de janeiro de 2027, das 8h às 17h\n"));
+
+    assert.equal((await tell(caio, before)).error, "SEM_EMAIL");
+    for (const previous of [undefined, [], [{ date: "2027-02-30" }], [{ date: "2027-01-08", start: "8h" }]]) assert.equal((await tell(ana, previous)).error, "DATA_INVALIDA");
+    mailer.failure = new Error("recusado");
+    assert.equal((await tell(ana, before)).error, "ERRO_ENVIO");
+    mailer.failure = null;
+    await call("PATCH", `matriculas/${ana.id}`, { status: "canceled" });
+    assert.equal((await tell(ana, before)).error, "FORA_DO_CURSO");
+    await save([TWO_DAYS[0]]);
+    assert.equal((await tell(bia, before)).error, "CURSO_ENCERRADO");
+    assert.equal((await call("GET", `cursos/${course.id}`)).json().over, true);
+  });
+
+  test("o que mudou nos dias: data, só horário, dia a mais, dia a menos, e nada", () => {
+    const [first, second] = TWO_DAYS;
+    assert.equal(scheduleChange(TWO_DAYS, TWO_DAYS), null);
+    // An older course getting its times.
+    assert.equal(scheduleChange([{ date: first.date, start: null, end: null }], [first]), null);
+    assert.equal(scheduleChange([first], [second]).kind, "date");
+    assert.deepEqual(scheduleChange([first], [{ ...first, start: "19:00" }]), { kind: "time", old: [first], days: [{ ...first, start: "19:00", changed: "time" }] });
+    assert.deepEqual(scheduleChange([first], TWO_DAYS), { kind: "date", old: [], days: [{ ...first, changed: null }, { ...second, changed: "date" }] });
+    assert.deepEqual(scheduleChange(TWO_DAYS, [first]), { kind: "date", old: [second], days: [{ ...first, changed: null }] });
   });
 
   test("curso livre: só nome e resumo, inscrição sem data e acesso na hora, sem chamada nem certificado", async () => {
