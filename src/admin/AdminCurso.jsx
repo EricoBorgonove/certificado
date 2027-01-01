@@ -5,6 +5,7 @@ import CloneCourse from "./CloneCourse";
 import CourseForm from "./CourseForm";
 import DeleteCourse from "./DeleteCourse";
 import RollCall from "./RollCall";
+import ScheduleNotice from "./ScheduleNotice";
 import SelfPacedForm from "./SelfPacedForm";
 import SignupQrCode from "./SignupQrCode";
 import SignupSettings from "./SignupSettings";
@@ -34,6 +35,8 @@ function Course({ id }) {
   const [chosen, setChosen] = useState("");
   const [revoking, setRevoking] = useState(null);
   const [sendingAll, setSendingAll] = useState(false);
+  // The class days the students know, while they were not told about the new ones.
+  const [knownDays, setKnownDays] = useState(null);
   const [testEmail, setTestEmail] = useState("");
   const namesId = useId();
   const chosenId = useId();
@@ -103,6 +106,8 @@ function Course({ id }) {
   async function saveCourse(form) {
     const result = await run(`cursos/${course.id}`, { method: "PUT", body: form });
     setNotice(null);
+    // Changed twice before telling anyone: the students only know the first days.
+    if (result.ok && !selfPaced) setKnownDays((current) => current ?? days);
     return result;
   }
 
@@ -370,6 +375,10 @@ function Course({ id }) {
         {selfPaced
           ? <SelfPacedForm key={course.id} course={course} submitLabel="Salvar dados" onSave={saveCourse} />
           : <CourseForm key={course.id} course={course} days={days} submitLabel="Salvar dados" onSave={saveCourse} />}
+        {knownDays && !details.over && emailEnabled && <ScheduleNotice key={JSON.stringify(days)} participants={participants} before={knownDays} days={days} onDone={(text) => {
+          setKnownDays(null);
+          setNotice({ text });
+        }} />}
       </Panel>
 
       <DeleteCourse course={course} participants={participants} classes={classes} content={content} />
